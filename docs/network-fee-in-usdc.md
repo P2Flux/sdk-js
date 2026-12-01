@@ -40,14 +40,15 @@ const verdict = await p2flux.verifyPayment(payment.intent, txHash)
 if (verdict.valid && verdict.accounting) {
   verdict.gasPaymentMode      // 'payment_token' | 'native'
   verdict.accounting.buyerTotalUnits       // price + the quoted network fee, and nothing else
-  verdict.accounting.merchantNetUnits      // price - 1% - the fixed 0.10 network fee
+  verdict.accounting.merchantNetUnits      // price - 1% - the fixed network fee
   verdict.accounting.paymentFeeUnits       // the 1%
-  verdict.accounting.fixedNetworkFeeUnits  // 0.10 USDC, merchant-funded, as on a renewal
+  verdict.accounting.fixedNetworkFeeUnits  // 0.10 USDC (v1) or 0.05 USDC (v2), merchant-funded, as on a renewal
   verdict.accounting.networkFeeUnits       // quoted before the buyer signed; exactly what was charged
 }
 ```
 
-**Who funds what does not change.** The 1% and the fixed 0.10 USDC network fee come out of the
+**Who funds what does not change.** The 1% and the fixed network fee (0.10 USDC on v1, 0.05 USDC on
+v2) come out of the
 amount, exactly as a subscription collection works. The buyer is debited the price plus the quoted
 network fee and nothing else.
 
@@ -55,9 +56,11 @@ network fee and nothing else.
 repair or remove an allowance, from the hosted checkout — no change on your side, and no additional
 fee, because a subscription already pays its fixed network fee on every collection.
 
-**Per-wallet limits.** A buyer wallet may ask P2Flux to send at most 10 sponsored transactions in any
-rolling hour and 20 in any rolling day, counted across every merchant and operation. Over that the
-API answers `RATE_LIMITED` (HTTP 429) with `retryAfter` and nothing is spent; the checkout tells the
+**Per-wallet limits.** There is no quota on successful sponsored transactions. A buyer wallet whose
+sponsored transactions revert on chain twice in a day is refused for the rest of that day
+(`PAYMENT_TOKEN_GAS_UNAVAILABLE`), one whose simulations keep failing is asked to wait
+(`RATE_LIMITED`, HTTP 429), and a wallet may have one sponsored transaction unresolved at a time
+(`CONCURRENCY_LIMIT`). Every refusal carries `retryAfter` and nothing is spent; the checkout tells the
 buyer to try later, or to pay the network fee with ETH where their wallet can. Your `charge()` calls
 are never sponsored transactions and are never counted.
 

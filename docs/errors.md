@@ -20,7 +20,7 @@ code.
 | `action: 'SUCCESS'` without `txHash` (`ALREADY_CHARGED`) | Mark the period collected; `recoverCharge()` for the settlement before you attribute or refund. |
 | `action: 'WAIT'` (`CONFIRMING`, `PAYMENT_CONFIRMING`, `REFUND_CONFIRMING`) | Poll the same hash. Never a failure, never a second transaction. |
 | `action: 'RETRY_LATER'` | Nothing was spent. Retry the identical call later, on a bounded schedule. Honour `retryAfter` on 429s. |
-| `RATE_LIMITED` on a payment whose network fee is paid in USDC | The buyer wallet reached its sponsored-transaction limit (10 per rolling hour, 20 per rolling day, across all merchants). Nothing was spent. Retry after `retryAfter`, or let the buyer pay the network fee with ETH. |
+| `RATE_LIMITED` on a payment whose network fee is paid in USDC | The buyer wallet's sponsored simulations keep failing (there is no quota on successful sponsored transactions). Nothing was spent. Retry after `retryAfter`, or let the buyer pay the network fee with ETH. |
 | `NOT_DUE` | Retry at `nextPeriodAt`, not before. |
 | `AMOUNT_BELOW_FEES` (v2 subscriptions) | At today's fee-registry rates the amount no longer covers the fees, so P2Flux cannot run the charge. The subscription is still valid: raise the price or have the payer sign again. |
 | `action: 'CUSTOMER_ACTION_REQUIRED'` | `INSUFFICIENT_BALANCE`: bounded dunning. `INSUFFICIENT_ALLOWANCE`: the approve flow; retrying alone cannot fix it. |
@@ -69,7 +69,7 @@ Infrastructure protection: refused before anything could move. Two different lim
 | Where | Who is limited | What to do |
 |---|---|---|
 | Ordinary calls | Per IP and per subscription | Back off, honour `retry_after` in `raw`, repeat the identical call |
-| A payment whose network fee is paid in USDC | Per **buyer wallet**: 10 per rolling hour, 20 per rolling day, across all merchants | Tell the buyer to try later, or offer the ordinary path where their wallet holds ETH |
+| A payment whose network fee is paid in USDC | Per **buyer wallet**: repeated failed simulations (no quota on successful sponsored transactions) | Tell the buyer to try later, or offer the ordinary path where their wallet holds ETH |
 
 Nothing was spent either way, and your `charge()` calls are never counted against the buyer limit.
 

@@ -227,11 +227,17 @@ the buyer gives you. [Private payments](https://p2flux.com/docs/payments.html#pr
 
 ### Contracts v2: `contractVersion`
 
-Where the API has the v2 contracts switched on (Base Sepolia today), `contractVersion: 2` on `createPayment` or
+Where the API has the v2 contracts switched on (Base Mainnet since 27 November 2026, and Base Sepolia), `contractVersion: 2` on `createPayment` or
 `createSubscription` settles through them: fees come from the on-chain fee registry and are stated in the answer
 (`fees` / `feeBps`, plus `pendingChange` when a change is scheduled). `gasPaymentMode: 'auto'` (v2 only) lets the
 buyer pay gas in ETH or, without ETH, in USDC. Omit `contractVersion` and nothing changes. Elsewhere the API
-answers `INVALID_REQUEST` with `raw.reason` `CONTRACTS_V2_UNAVAILABLE`.
+answers `INVALID_REQUEST` with `raw.reason` `CONTRACTS_V2_UNAVAILABLE`: create it again without
+`contractVersion` (v1).
+
+v2 fees today: 1% on a one-time payment (a no-ETH payment's merchant-funded fixed fee is 0.05 USDC,
+0.10 on v1), and 1.5% plus 0.05 USDC on each subscription charge (v1: 2% plus 0.10 USDC; existing
+subscriptions stay on v1). When a v2 `charge()` is refused with `AMOUNT_BELOW_FEES`, the amount no
+longer covers the registry's fees: stop renewing that subscription.
 
 ## Pay the network fee in USDC
 
@@ -280,6 +286,30 @@ whether the charge landed. See [Subscriptions](docs/subscriptions.md).
 
 The `p2s2` capability it charges is a bearer credential: server-side only, encrypted at rest, never
 in a browser bundle. → [Server and browser](docs/server-and-browser.md)
+
+**Learn of the signature on your server.** The checkout window tells your page when the buyer has
+signed, but only when they finish in the window your page opened. A buyer who signs in a phone
+wallet's browser never reaches your page. So give every setup a `notifyUrl`: P2Flux POSTs a signed
+`subscription.created` event with the subscription reference (API from 2026-11-21).
+
+```ts
+const setup = await p2flux.createSubscription({
+  recipient, amount: '199.00', period: 2592000,
+  merchantRef: checkoutId,                              // yours, unique per attempt
+  notifyUrl: 'https://shop.example/p2flux/subscription',
+  returnUrl: 'https://shop.example/thanks',             // "Back to shop.example" on a phone
+})
+// store setup.salt with the checkout; open a NEW setup for every attempt (valid until checkoutValidUntil)
+
+// POST /p2flux/subscription
+const r = await p2flux.handleSubscriptionCreated(rawBody, req.headers['p2flux-signature'], {
+  salt: checkout.salt, recipient, amountUnits: '199000000', period: 2592000,
+})
+if (r.confirmed) { /* once per r.dedupeKey: store r.subscription, then charge() */ }
+else if (r.reason?.startsWith('WEBHOOK_')) res.status(400)
+```
+
+`salt` is what makes the event yours: anyone can create a setup naming your wallet and your webhook.
 
 ## Payment links
 

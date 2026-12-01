@@ -14,6 +14,11 @@
 
 All additive; needs an API with exchange payments (an older one refuses `exchange`).
 
+- **`subscription.created` webhook.** `createSubscription` takes `notifyUrl` and `returnUrl` (API from
+  2026-11-21) and returns `checkoutValidUntil`; `handleSubscriptionCreated(rawBody, signature, { salt,
+  recipient?, amountUnits?, period? })` answers the event: signature, your setup's salt, and the API's own
+  reading of the reference. (This entry was missing from the 0.16.0 notes; the code shipped in v0.16.0.)
+
 - **Contracts v2.** `contractVersion` (1 | 2) on `createPayment` and `createSubscription`, and
   `prepareAllowanceRevocation({ contractVersion: 2 })` for the RecurringV2 allowance (adds `spender`).
   `gasPaymentMode: 'auto'` on `createPayment` (v2 only). Read back: `contractVersion` on create/resolve answers,
