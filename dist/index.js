@@ -812,8 +812,10 @@ export function createP2Flux(options) {
                 ...(terms.notifyUrl === undefined ? {} : { notify_url: terms.notifyUrl }),
                 ...(terms.returnUrl === undefined ? {} : { return_url: terms.returnUrl }),
                 ...(terms.contractVersion === undefined ? {} : { contract_version: terms.contractVersion }),
+                ...(terms.autoCollect === undefined ? {} : { auto_collect: terms.autoCollect }),
             });
             return {
+                ...(body.auto_collect === true ? { autoCollect: true } : {}),
                 setupToken: body.setup_token,
                 expiresAt: body.expires_at,
                 chainId: body.chain_id,
@@ -1011,6 +1013,22 @@ export function createP2Flux(options) {
          * echoed on the result and by `recoverCharge`. Needs an API with merchant_ref. Send the same merchantRef when retrying a charge: it is echoed from the request (stateless), so a
          * retry with another ref echoes that one.
          */
+        /**
+         * Stop P2Flux collecting an `autoCollect` subscription: `now`, or after the current period (`period_end`). Pass the
+         * subscription token you stored, or `{ subscriptionId }` with a merchant token. The buyer's authorization stays on
+         * chain until it is revoked; a charge already sent (`inFlight`) completes or fails on chain.
+         */
+        async stopSubscription(ref, options = {}) {
+            return collectionOf(await postOrThrow('/v1/subscriptions/stop', { ...refBody(ref), ...(options.at ? { at: options.at } : {}) }));
+        },
+        /** Resume a stopped `autoCollect` subscription from the current period (a period missed while stopped is never charged). */
+        async resumeSubscription(ref) {
+            return collectionOf(await postOrThrow('/v1/subscriptions/resume', refBody(ref)));
+        },
+        /** P2Flux's collection state of an `autoCollect` subscription. */
+        async subscriptionCollection(ref) {
+            return collectionOf(await postOrThrow('/v1/subscriptions/collection', refBody(ref)));
+        },
         async charge(subscriptionRef, options = {}) {
             return chargeAt('/v1/charges', {
                 subscription: subscriptionRef,
@@ -1557,3 +1575,18 @@ export function createP2Flux(options) {
     };
     return client;
 }
+const refBody = (ref) => (typeof ref === 'string' ? { subscription: ref } : { subscription_id: ref.subscriptionId });
+const collectionOf = (b) => ({
+    subscriptionId: b.subscription_id,
+    collection: 'p2flux',
+    state: b.state,
+    nextAttemptAt: b.next_attempt_at ?? null,
+    lastPeriod: b.last_period,
+    payments: b.payments,
+    ...(typeof b.last_code === 'string' ? { lastCode: b.last_code } : {}),
+    inFlight: b.in_flight ?? null,
+    authorizationRevoked: b.authorization_revoked === true,
+    ...(typeof b.stops_after_period === 'number' ? { stopsAfterPeriod: b.stops_after_period } : {}),
+    ...(typeof b.effective_at === 'number' ? { effectiveAt: b.effective_at } : {}),
+    raw: b,
+});

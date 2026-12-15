@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **Automatic renewals (P2F-SUB-001).** `autoCollect` on `createSubscription` (echoed as `autoCollect`), and
+  `stopSubscription(ref, { at })`, `resumeSubscription(ref)`, `subscriptionCollection(ref)` (token, or
+  `{ subscriptionId }` with a merchant token). Additive; needs an API with automatic collection (an older one refuses
+  `auto_collect`). Not to be published before the API's production activation is approved.
+
 ## 0.16.0 - 2026-11-27
 
 ### Added

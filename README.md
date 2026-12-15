@@ -281,6 +281,23 @@ whether the charge landed. See [Subscriptions](docs/subscriptions.md).
 The `p2s2` capability it charges is a bearer credential: server-side only, encrypted at rest, never
 in a browser bundle. → [Server and browser](docs/server-and-browser.md)
 
+### Automatic renewals (`autoCollect`, where the API offers it)
+
+With `autoCollect: true` (and a `notifyUrl`) P2Flux collects every renewal itself: no renewal job on your side.
+Not available on every API yet: where it is not, `createSubscription` throws `AUTO_COLLECT_UNAVAILABLE` - do not
+retry without the flag, or nobody would collect the renewals.
+
+```ts
+const setup = await p2flux.createSubscription({ recipient, amount: '20', period: 2_592_000, notifyUrl, autoCollect: true })
+// later, from your server, with the token from subscription.created:
+await p2flux.stopSubscription(capability, { at: 'period_end' })   // or 'now'
+await p2flux.resumeSubscription(capability)
+const state = await p2flux.subscriptionCollection(capability)      // state, nextAttemptAt, inFlight, ...
+```
+
+Stopping stops P2Flux; the buyer's authorization stays on chain until it is revoked, and a charge already sent
+(`inFlight`) completes or fails on chain.
+
 ## Payment links
 
 No server needed: create a link once and send it by e-mail, chat or QR code.

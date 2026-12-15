@@ -629,6 +629,31 @@ export type SubscriptionTerms = {
     returnUrl?: string;
     /** Optional: 2 uses RecurringV2 (renewal fee from the fee registry, at least 1 USDC per period). Omit for v1. */
     contractVersion?: ContractVersion;
+    /**
+     * Optional: true = P2Flux collects every renewal itself - your server makes no recurring request. Needs `notifyUrl`
+     * (renewals, failures and stops are reported there). Refused with AUTO_COLLECT_UNAVAILABLE where the API does not
+     * offer it: then do NOT retry without it - the subscription would not be collected (see the docs).
+     */
+    autoCollect?: boolean;
+};
+/** P2Flux's collection of an `autoCollect` subscription (`stopSubscription`, `resumeSubscription`, `subscriptionCollection`). */
+export type SubscriptionCollection = {
+    subscriptionId: string;
+    collection: 'p2flux';
+    state: 'active' | 'stopped' | 'suspended' | 'ended';
+    /** Unix seconds of the next attempt while active, else null. */
+    nextAttemptAt: number | null;
+    lastPeriod: number;
+    payments: number;
+    lastCode?: string;
+    /** A charge already sent and not final: a stop cannot call it back. */
+    inFlight: string | null;
+    /** False: stopping P2Flux does not revoke the buyer's authorization on chain. */
+    authorizationRevoked: boolean;
+    /** An end-of-period stop: the last period collected, and when the stop takes effect. */
+    stopsAfterPeriod?: number;
+    effectiveAt?: number;
+    raw: Record<string, unknown>;
 };
 export type SubscriptionSetup = {
     /** Signed setup token. Put it in the checkout link fragment: `#/subscribe/<setup_token>`. */
@@ -655,6 +680,8 @@ export type SubscriptionSetup = {
     feeBps?: number;
     pendingChange?: PendingFeeChange;
     pendingChanges?: PendingFeeChange[];
+    /** True when the API accepted `autoCollect`: P2Flux collects the renewals. */
+    autoCollect?: true;
     raw: Record<string, unknown>;
 };
 /** The authoritative terms plus the exact EIP-712 payload the customer's wallet signs. */
@@ -1156,6 +1183,24 @@ export declare function createP2Flux(options: P2FluxOptions): {
      * echoed on the result and by `recoverCharge`. Needs an API with merchant_ref. Send the same merchantRef when retrying a charge: it is echoed from the request (stateless), so a
      * retry with another ref echoes that one.
      */
+    /**
+     * Stop P2Flux collecting an `autoCollect` subscription: `now`, or after the current period (`period_end`). Pass the
+     * subscription token you stored, or `{ subscriptionId }` with a merchant token. The buyer's authorization stays on
+     * chain until it is revoked; a charge already sent (`inFlight`) completes or fails on chain.
+     */
+    stopSubscription(ref: string | {
+        subscriptionId: string;
+    }, options?: {
+        at?: "now" | "period_end";
+    }): Promise<SubscriptionCollection>;
+    /** Resume a stopped `autoCollect` subscription from the current period (a period missed while stopped is never charged). */
+    resumeSubscription(ref: string | {
+        subscriptionId: string;
+    }): Promise<SubscriptionCollection>;
+    /** P2Flux's collection state of an `autoCollect` subscription. */
+    subscriptionCollection(ref: string | {
+        subscriptionId: string;
+    }): Promise<SubscriptionCollection>;
     charge(subscriptionRef: string, options?: {
         merchantRef?: string;
     }): Promise<ChargeResult>;
