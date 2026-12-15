@@ -82,6 +82,8 @@ export type PreparedTransaction = {
     /** `prepareAllowanceRevocation({ contractVersion: 2 })`: 2 and the RecurringV2 contract the allowance is removed from. */
     contractVersion?: 2;
     spender?: string;
+    /** Tron: `to` is the recurring contract (base58), `data` the ABI call. */
+    network?: Network;
 };
 /**
  * Which settlement is being refunded: a one-time payment, or one period of a subscription.
@@ -110,6 +112,8 @@ export type RecoveredPayment = {
     referenceSalt?: string;
     network?: Network;
     txId?: string;
+    /** Tron, not found: where the order stands - `none`, `waiting`, `underpaid` (wait for the rest), `late`, `possible` (yours to accept). */
+    orderStatus?: string;
     raw: Record<string, unknown>;
 };
 /**
@@ -187,11 +191,8 @@ export type RefundOriginal = {
     txHash: string;
     periodIndex?: number;
 } | {
-    intent: string;
-    txId: string;
-} | {
     manage: string;
-    txId: string;
+    txHash: string;
 };
 export type RefundPreparation = {
     /**
@@ -755,6 +756,8 @@ export type ResolvedSubscription = {
     merchantRef?: string;
     /** With merchantRef on an API that sends it: true only when the creator proved control of the receiving wallet (merchant token or partner key). Anyone can create a payment to any wallet with any merchantRef. */
     merchantRefVerified?: boolean;
+    /** Tron: `contract` is the spender to approve (base58); `start` and `typedData` only when resolved with a payer. */
+    network?: Network;
     raw: Record<string, unknown>;
 };
 export type FinalizedSubscription = {
@@ -797,6 +800,7 @@ export type ResolvedRefund = {
     amount: string;
     amountUnits: string;
     expiresAt: number;
+    network?: Network;
     raw: Record<string, unknown>;
 };
 export declare class P2FluxError extends Error {
@@ -1023,6 +1027,8 @@ export declare function normalizeWebhookEvent(event: Record<string, unknown>): R
     type: string;
     network: Network;
     txId?: string;
+    eventId?: string;
+    createdAt?: number;
 };
 /**
  * The exact text a Tron receiving wallet signs (TronLink `signMessageV2`) for `createMerchantToken()` with a
@@ -1188,7 +1194,7 @@ export declare function createP2Flux(options: P2FluxOptions): {
      * costs the API no chain reads. Verify deliberately ignores intent expiry: a settlement that
      * happened is a fact, however late you ask about it.
      */
-    verifyPayment(intent: string, txHash?: string, settlementReceipt?: string): Promise<PaymentVerification>;
+    verifyPayment(intent: string, txHash: string, settlementReceipt?: string): Promise<PaymentVerification>;
     /**
      * Create subscription terms and a signed setup token.
      *

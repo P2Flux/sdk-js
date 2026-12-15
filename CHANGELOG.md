@@ -9,11 +9,12 @@
   setups, subscriptions and refunds; `p2l1`/`p2lm1` links by their chain id). Everything else goes to the Base
   API exactly as before. Without a known Tron API a Tron call fails with `TRON_NOT_CONFIGURED`
   (action `INVALID_REQUEST`; `charge()` returns it as a result).
-- Routed: `createPayment`, `resolvePayment`, `verifyPayment` (Tron: the transaction id is optional; `tx_id`
+- Routed: `createPayment`, `resolvePayment`, `verifyPayment` (Tron: `''` as the hash lets the API find the payment; `tx_id`
   without 0x), `recoverPayment` (Tron: verify without an id), `createSubscription` (Tron `setup` read into
   `setupToken`, the salt read from it), `handleSubscriptionCreated`, `charge`, `status`, `createPaymentLink`,
-  `paymentLinkStatus`, `collectPaymentLink`, `stopPaymentLink`, `prepareRefund` / `verifyRefund` (new
-  `{ intent, txId }` and `{ manage, txId }` originals; Tron `CONFIRMING` reads as `REFUND_CONFIRMING`),
+  `paymentLinkStatus`, `collectPaymentLink`, `stopPaymentLink`, `prepareRefund` / `verifyRefund` (a Tron intent
+  in `{ intent, txHash }`, a Tron link payment in the new `{ manage, txHash }`; Tron `CONFIRMING` reads as
+  `REFUND_CONFIRMING`),
   `webhookDeliveries`, `redeliverWebhook`, `createMerchantToken` (a `T...` wallet), `capabilities({ network })`,
   `handleNotification` (Tron `payment.paid` with `tx_id`).
 - Dual merchants: `tronRecipient` on `createPayment` and `createPaymentLink` (sent as `tron_recipient` to the
@@ -37,8 +38,31 @@
   `REFUND_PAYER_UNSUPPORTED`, `REFUND_RECORDED_ELSEWHERE` (`INVALID_REQUEST`), `EXCHANGE_NOT_SELLER` (type only),
   `TRON_NOT_CONFIGURED` (`INVALID_REQUEST`). No new action value. A Tron code this SDK does not know keeps the Tron API's action.
 
-Base callers: nothing changes beyond the new optional fields. A hex salt in `handleSubscriptionCreated` is
-accepted only for a Tron event; with a Base event it throws the same TypeError as before.
+- Also routed (review 1): `resolveSubscription`, `openPaymentLink`, `resolveRefund`,
+  `prepareSubscriptionCancellation` (Tron `revoke` call), and the exchange path (`startExchangePayment`,
+  `exchangePaymentStatus`, `acceptExchangePayment`, `setExchangeSeller`, `exchangeSellerStatus`) on Tron's push
+  orders. Base-only calls given a Tron token or address (`finalizeSubscription`, `subscribePaymentLink`,
+  `recoverCharge`, `createAllowanceRestoreSession`, `resolveAllowanceRestore`, `submitAllowanceRestore`,
+  `createCancellationSession`, `sponsorPayment`) are refused locally: `INVALID_REQUEST`, `raw.reason`
+  `TRON_NOT_SUPPORTED_HERE`. A test checks every client method: a Tron value never reaches the Base API.
+- `handleNotification` with `expect.linkId` confirms Tron link payments (matched by the link id in the intent).
+- `normalizeWebhookEvent` keeps the event's `eventId` and `createdAt`. A Tron `recoverPayment` that found nothing
+  says where the order stands in `orderStatus`. A Tron setup's `contract` is the recurring contract (from Tron
+  capabilities, asked once per client).
+- `verifyPayment` on Base adds the `0x` to a 64-hex transaction hash given without it.
+
+### Upgrade notes (Base merchants)
+
+- A `T...` recipient now creates a Tron payment, subscription or link (before: the Base API refused it). With an
+  `apiUrl` of your own and no `tronApiUrl`, it fails with `TRON_NOT_CONFIGURED`.
+- `ChargeStatus` has new members. A `switch` on it that TypeScript checks for exhaustiveness (a `never` default)
+  needs the new cases.
+- Base results gain `network: 'base'` and `txId`. Code that compares whole results (`deepEqual`, snapshots) sees
+  the new keys; the old keys and values are unchanged.
+- `RefundOriginal` gained `{ manage, txHash }`. Code that reads `txHash` compiles as before; code that narrows the
+  union assuming only `intent` and `subscription` members may need a third branch.
+- A hex salt in `handleSubscriptionCreated` is accepted only for a Tron event; with a Base event it throws the
+  same TypeError as before.
 
 ## 0.16.0 - 2026-11-27
 

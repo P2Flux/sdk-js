@@ -150,6 +150,8 @@ client does not know keeps the `action` the Tron API sent with it. A Base-only o
 (`gasPaymentMode`, `contractVersion`, `privatePayment`, `exchange`, `confirmation`, `allowance`, ...) is
 refused before any request: `INVALID_REQUEST` with `raw.reason` `BASE_ONLY_OPTION` and `raw.options`. `TRON_NOT_CONFIGURED` (action
 `INVALID_REQUEST`; set `tronApiUrl`): a Tron token or `T...` address was used with an `apiUrl` that has no known Tron API.
+A Base-only method given a Tron token or address (`finalizeSubscription`, `recoverCharge`, ...) is refused before any
+request: `INVALID_REQUEST` with `raw.reason` `TRON_NOT_SUPPORTED_HERE` and `raw.method`.
 
 ## Codes by action
 
