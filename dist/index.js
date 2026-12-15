@@ -27,6 +27,9 @@ const refundBody = (original) => {
 /** A Tron payment's refund: its own intent or the link's manage token, and the payment's `tx_id` (no 0x). */
 const tronOriginal = (original) => {
     const o = original;
+    // Tron refunds name the payment (intent) or the link (manage); a renewal's capability is not one.
+    if (tronToken(o.subscription))
+        throw new P2FluxError('INVALID_REQUEST', 'INVALID_REQUEST', { error: 'INVALID_REQUEST', reason: 'BASE_ONLY_OPTION', options: ['subscription'], detail: 'not available on Tron: subscription (refund a Tron payment by its intent, or a link payment by its manage token)' });
     return tronToken(o.intent ?? o.manage);
 };
 const tronRefundBody = (original) => {
@@ -146,7 +149,8 @@ const ACTIONS = {
     PAYER_PERMISSIONS_UNSUPPORTED: 'CUSTOMER_ACTION_REQUIRED',
     REFUND_PAYER_UNSUPPORTED: 'INVALID_REQUEST',
     REFUND_RECORDED_ELSEWHERE: 'INVALID_REQUEST',
-    TRON_NOT_CONFIGURED: 'CONTACT_SUPPORT',
+    // A configuration error: set tronApiUrl. No retry changes it.
+    TRON_NOT_CONFIGURED: 'INVALID_REQUEST',
 };
 const linkTerms = (b) => ({
     kind: b.kind,
@@ -481,6 +485,49 @@ const checkSignature = async (body, header, keyFor, toleranceSec, now) => {
     // Checked after the signature, so a stale answer is only ever given about a genuine P2Flux event.
     return Math.abs(now - Number(t)) > toleranceSec ? 'WEBHOOK_TOO_OLD' : null;
 };
+/**
+ * Options the Tron API does not have, refused here before any request: a clear INVALID_REQUEST naming them
+ * (`raw.options`, `raw.detail`) instead of the Tron API's bare 400 for an unknown field.
+ */
+const baseOnly = (given) => {
+    const used = Object.keys(given).filter((k) => given[k] !== undefined);
+    return used.length === 0
+        ? null
+        : { error: 'INVALID_REQUEST', action: 'INVALID_REQUEST', reason: 'BASE_ONLY_OPTION', options: used, detail: `not available on Tron: ${used.join(', ')}` };
+};
+const refuseOnTron = (given) => {
+    const refused = baseOnly(given);
+    if (refused)
+        throw new P2FluxError('INVALID_REQUEST', 'INVALID_REQUEST', refused);
+};
+/**
+ * The Tron capabilities answer (one `token`, `operations` as objects) in the Base shape. The Tron answer does not
+ * name the USDT contract: `address` is empty (resolvePayment's `token` has it). The buyer pays Tron's network
+ * cost itself (TRX or energy; GasFree is an operation, not a gas mode), and nothing is sponsored by contract.
+ */
+const tronTokens = (body) => {
+    const token = (body.token ?? {});
+    if (typeof token.symbol !== 'string')
+        return [];
+    const ops = (body.operations ?? {});
+    const oneTime = ops.one_time_payment;
+    return [{
+            address: typeof token.address === 'string' ? token.address : '',
+            symbol: token.symbol,
+            decimals: token.decimals,
+            gasPaymentModes: ['native'],
+            fixedNetworkFeeUnits: typeof oneTime?.fixed_fee_units === 'string' ? oneTime.fixed_fee_units : '0',
+            operations: {
+                one_time_payment: Boolean(oneTime),
+                subscription: Boolean(ops.subscription),
+                refund: Boolean(ops.refund),
+                coin_change: ops.coin_change?.enabled === true,
+                gasfree: oneTime?.gasfree === true,
+            },
+            sponsorContracts: {},
+            zeroNativeRevoke: false,
+        }];
+};
 export function createP2Flux(options) {
     const base = options.apiUrl.replace(/\/$/, '');
     const timeoutMs = options.timeoutMs ?? 60_000;
@@ -527,7 +574,7 @@ export function createP2Flux(options) {
     };
     const tronRequest = async (path, body, method = 'POST') => {
         if (!tronBase)
-            throw new P2FluxError('TRON_NOT_CONFIGURED', 'CONTACT_SUPPORT');
+            throw new P2FluxError('TRON_NOT_CONFIGURED', 'INVALID_REQUEST');
         return send(tronBase, path, body, method);
     };
     /* As postOrThrow; a code this SDK does not know yet keeps the action the Tron API sent with it. */
@@ -542,8 +589,8 @@ export function createP2Flux(options) {
     /** The API a call goes to: Base, exactly as before, unless the token or address is Tron's. */
     const api = (tron) => (tron ? { post: tronRequest, postOrThrow: tronPostOrThrow } : { post, postOrThrow });
     /* A charge answer, whether it came from /v1/charges or from "collect now" on a payment link. */
-    const chargeAt = async (path, payload, tron = false) => {
-        const body = await api(tron)
+    const chargeAt = async (path, payload, tron = false, refused = null) => {
+        const body = refused !== null ? refused : await api(tron)
             .post(path, payload)
             .then((res) => res.body)
             // An unreachable API is not a payment outcome, but a merchant loop should not have to
@@ -654,6 +701,10 @@ export function createP2Flux(options) {
         async createPayment(terms) {
             // A `T...` recipient is a Tron-only merchant: the Tron API (which refuses the Base-only options).
             const tron = TRON_ADDRESS.test(terms.recipient);
+            if (tron) {
+                const { gasPaymentMode, contractVersion, privatePayment, exchange, exchangeToleranceBps, confirmation, tronRecipient } = terms;
+                refuseOnTron({ gasPaymentMode, contractVersion, privatePayment, exchange, exchangeToleranceBps, confirmation, tronRecipient });
+            }
             const body = await api(tron).postOrThrow('/v1/payments', {
                 recipient: terms.recipient,
                 amount: terms.amount,
@@ -702,6 +753,8 @@ export function createP2Flux(options) {
          */
         async resolvePayment(intent, options = {}) {
             const tron = tronToken(intent);
+            if (tron)
+                refuseOnTron({ sponsored: options.sponsored === true ? true : undefined });
             const raw = await api(tron).postOrThrow('/v1/payments/resolve', { intent, ...(options.sponsored === true ? { sponsored: true } : {}) });
             // Tron states the recipient, token, chain and units inside `pay`.
             const body = tron ? { ...(raw.pay ?? {}), ...raw } : raw;
@@ -854,7 +907,7 @@ export function createP2Flux(options) {
                 nativeCurrency: body.native_currency,
                 // Tron answers without `supported` (and with `token` and `operations` in its own shape: read `raw`).
                 supported: tron ? typeof body.chain_id === 'number' : Boolean(body.supported),
-                tokens: (body.tokens ?? []).map((token) => ({
+                tokens: tron ? tronTokens(body) : (body.tokens ?? []).map((token) => ({
                     address: token.address,
                     symbol: token.symbol,
                     decimals: token.decimals,
@@ -893,6 +946,8 @@ export function createP2Flux(options) {
          */
         async verifyPayment(intent, txHash, settlementReceipt) {
             const tron = tronToken(intent);
+            if (tron)
+                refuseOnTron({ settlementReceipt });
             const body = tron
                 ? await tronPostOrThrow('/v1/payments/verify', { intent, ...(txHash ? { tx_id: bareTx(txHash) } : {}) })
                 : await postOrThrow('/v1/payments/verify', {
@@ -952,6 +1007,8 @@ export function createP2Flux(options) {
         async createSubscription(terms) {
             // A `T...` recipient: a subscription on Tron, renewed on Tron (no cross-network subscriptions).
             const tron = TRON_ADDRESS.test(terms.recipient);
+            if (tron)
+                refuseOnTron({ allowance: terms.allowance, returnUrl: terms.returnUrl, contractVersion: terms.contractVersion });
             const body = await api(tron).postOrThrow('/v1/subscriptions', {
                 recipient: terms.recipient,
                 amount: terms.amount,
@@ -1003,8 +1060,18 @@ export function createP2Flux(options) {
          * answer 5xx and P2Flux sends it again.
          */
         async handleSubscriptionCreated(rawBody, signature, expect) {
-            // Base salts are decimal, Tron salts 32 bytes of hex.
-            if (!expect || typeof expect.salt !== 'string' || !/^(\d{1,78}|0x[0-9a-fA-F]{64})$/.test(expect.salt))
+            /* Base salts are decimal; Tron salts are 32 bytes of hex, accepted only for a Tron event (its capability is
+             * `p2ts1`), so a Base call with a hex salt throws exactly as before. Read unverified, only to pick the rule. */
+            const tronEvent = () => {
+                try {
+                    return tronToken(JSON.parse(rawBody)?.data?.subscription);
+                }
+                catch {
+                    return false;
+                }
+            };
+            const saltOk = typeof expect?.salt === 'string' && (/^\d{1,78}$/.test(expect.salt) || (/^0x[0-9a-fA-F]{64}$/.test(expect.salt) && typeof rawBody === 'string' && tronEvent()));
+            if (!expect || !saltOk)
                 throw new TypeError('handleSubscriptionCreated needs the salt createSubscription returned');
             if (typeof rawBody !== 'string')
                 throw new TypeError('handleSubscriptionCreated needs the raw body as a string');
@@ -1178,10 +1245,12 @@ export function createP2Flux(options) {
          * retry with another ref echoes that one.
          */
         async charge(subscriptionRef, options = {}) {
+            const tron = tronToken(subscriptionRef);
+            // Never throws, so a Tron charge with a Base-only option comes back as an INVALID_REQUEST result.
             return chargeAt('/v1/charges', {
                 subscription: subscriptionRef,
                 ...(options.merchantRef === undefined ? {} : { merchant_ref: options.merchantRef }),
-            }, tronToken(subscriptionRef));
+            }, tron, tron ? baseOnly({ merchantRef: options.merchantRef }) : null);
         },
         /**
          * Tron: the merchant's own look at a subscription its buyer registered through its setup - `pending` until
@@ -1216,7 +1285,10 @@ export function createP2Flux(options) {
          * (e-mail, chat, QR); keep `link.manage` for yourself.
          */
         async createPaymentLink(terms) {
-            const body = await api(TRON_ADDRESS.test(terms.recipient)).postOrThrow('/v1/links', {
+            const tron = TRON_ADDRESS.test(terms.recipient);
+            if (tron)
+                refuseOnTron({ gasPaymentMode: terms.gasPaymentMode, privatePayment: terms.privatePayment, confirmation: terms.confirmation, tronRecipient: terms.tronRecipient });
+            const body = await api(tron).postOrThrow('/v1/links', {
                 kind: terms.kind,
                 recipient: terms.recipient,
                 amount: terms.amount,
@@ -1307,6 +1379,12 @@ export function createP2Flux(options) {
                 const body = await tronPostOrThrow('/v1/subscriptions/status', { subscription: subscriptionRef });
                 const current = typeof body.current_period === 'number' ? body.current_period : -1;
                 const last = typeof body.last_charged_period === 'number' ? body.last_charged_period : -1;
+                /* The answer has no start, but next_charge_at is start + (last + 1) * period, so the current period's bounds
+                 * follow from the API's own numbers. Before the first period (current -1) there are none, as on Base. */
+                const iso = (t) => new Date(t * 1000).toISOString();
+                const period = typeof body.period === 'number' ? body.period : 0;
+                const start = typeof body.next_charge_at === 'number' && period > 0 ? body.next_charge_at - (last + 1) * period : null;
+                const bounds = start !== null && current >= 0 ? { periodStart: iso(start + current * period), periodEnd: iso(start + (current + 1) * period) } : { periodStart: null, periodEnd: null };
                 return {
                     active: body.revoked !== true && body.ended !== true,
                     revoked: body.revoked === true,
@@ -1315,9 +1393,9 @@ export function createP2Flux(options) {
                     chargedThisPeriod: current >= 0 && last >= current,
                     subscriptionId: body.subscription_id,
                     periodIndex: current >= 0 ? current : null,
-                    periodStart: null,
-                    periodEnd: null,
-                    nextPeriodAt: typeof body.next_charge_at === 'number' ? new Date(body.next_charge_at * 1000).toISOString() : null,
+                    ...bounds,
+                    nextPeriodAt: typeof body.next_charge_at === 'number' ? iso(body.next_charge_at) : null,
+                    // Tron states only whether the allowance covers one renewal now (allowanceOk), never "unlimited".
                     allowanceUnlimited: false,
                     ...refEcho(body),
                     network: 'tron',

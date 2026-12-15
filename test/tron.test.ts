@@ -64,11 +64,11 @@ test('the Tron API: <apiUrl>/tron on P2Flux hosts, tronApiUrl elsewhere, else TR
 
   const none = api()
   const client = p2flux(none.impl, 'https://pay.shop.example')
-  await assert.rejects(client.createPayment({ recipient: TRON, amount: '1' }), (e: unknown) => e instanceof P2FluxError && e.status === 'TRON_NOT_CONFIGURED' && e.action === 'CONTACT_SUPPORT')
+  await assert.rejects(client.createPayment({ recipient: TRON, amount: '1' }), (e: unknown) => e instanceof P2FluxError && e.status === 'TRON_NOT_CONFIGURED' && e.action === 'INVALID_REQUEST')
   // charge() never throws: the same code comes back as a result.
   const charged = await client.charge(tok('p2ts1'))
   assert.equal(charged.status, 'TRON_NOT_CONFIGURED')
-  assert.equal(charged.action, 'CONTACT_SUPPORT')
+  assert.equal(charged.action, 'INVALID_REQUEST')
   assert.equal(none.calls.length, 0)
   // Base calls are untouched by it.
   await client.createPayment({ recipient: BASE, amount: '1' })
@@ -130,7 +130,7 @@ test('Tron subscriptions: setup in setupToken, salt from the setup; charge, stat
   const { impl, calls } = api({
     '/v1/subscriptions': [200, { network: 'tron', setup, amount: '10.000000', period: 2592000, expires_at: 9, notify_url: 'https://s.example/h' }],
     '/v1/charges': [200, { status: 'CHARGED', ok: true, action: 'SUCCESS', network: 'tron', subscription_id: '0xid', period_index: 1, period_start: '2027-01-01T00:00:00.000Z', period_end: '2027-01-31T00:00:00.000Z', next_period_at: '2027-01-31T00:00:00.000Z', tx_id: TXID, tx_hash: '0x' + TXID, amount: '10.000000', gas_reimbursement: '0.420000', net: '9.800000', fee: '0.150000', fixed_fee: '0.050000' }],
-    '/v1/subscriptions/status': [200, { network: 'tron', subscription_id: '0xid', recipient: TRON, revoked: false, ended: false, current_period: 2, last_charged_period: 2, due: false, next_charge_at: 1800000000, allowance_ok: true, balance_ok: false }],
+    '/v1/subscriptions/status': [200, { network: 'tron', subscription_id: '0xid', recipient: TRON, period: 2592000, revoked: false, ended: false, current_period: 2, last_charged_period: 2, due: false, next_charge_at: 1800000000, allowance_ok: true, balance_ok: false }],
     '/v1/subscriptions/registered': [200, { network: 'tron', subscription_id: '0xid', state: 'active', subscription: cap, next_charge_at: 5 }],
   })
   const client = p2flux(impl)
@@ -152,6 +152,9 @@ test('Tron subscriptions: setup in setupToken, salt from the setup; charge, stat
   const st = await client.status(cap)
   assert.ok(st.active && !st.due && st.chargedThisPeriod && st.periodIndex === 2 && st.allowanceOk === true && st.balanceOk === false)
   assert.equal(st.nextPeriodAt, new Date(1800000000 * 1000).toISOString())
+  // Period 2 of a subscription whose next charge (period 3) is at 1800000000.
+  assert.equal(st.periodStart, new Date((1800000000 - 2592000) * 1000).toISOString())
+  assert.equal(st.periodEnd, new Date(1800000000 * 1000).toISOString())
   assert.equal(st.network, 'tron')
 
   const reg = await client.subscriptionRegistered({ subscriptionId: '0xid', network: 'tron' })
@@ -233,7 +236,8 @@ test('webhook history, merchant token and capabilities go to the Tron API for Tr
   const intent = tok('p2t2')
   const { impl, calls } = api({
     '/v1/merchant-token': [200, { network: 'tron', merchant_token: 'p2m1.x', wallet: TRON, expires_at: 5 }],
-    '/v1/capabilities': [200, { network: 'tron', chain_id: NILE, token: { symbol: 'USDT', decimals: 6 }, webhook_signing_keys: [{ kid: 'k', alg: 'Ed25519', public_key: 'pk' }] }],
+    // As GET https://api-test.p2flux.com/tron/v1/capabilities answers (15 Dec 2026), trimmed.
+    '/v1/capabilities': [200, { network: 'tron', chain_id: NILE, token: { symbol: 'USDT', decimals: 6 }, webhook_signing_keys: [{ kid: 'k', alg: 'Ed25519', public_key: 'pk' }], operations: { coin_change: { enabled: true }, one_time_payment: { flow: 'push', fixed_fee_units: '0', gasfree: true }, refund: { settlement: 'merchant_wallet' }, subscription: { contract: 'TUWg' } } }],
   })
   const client = p2flux(impl)
   await client.webhookDeliveries({ intent })
@@ -249,6 +253,11 @@ test('webhook history, merchant token and capabilities go to the Tron API for Tr
   assert.equal(calls[3]!.body, undefined, 'the Tron API answers GET only')
   assert.equal(t.merchantToken, 'p2m1.x')
   assert.ok(caps.supported && caps.chainId === NILE && caps.network === 'tron' && caps.webhookSigningKeys?.[0]?.kid === 'k')
+  assert.deepEqual(caps.tokens, [{
+    address: '', symbol: 'USDT', decimals: 6, gasPaymentModes: ['native'], fixedNetworkFeeUnits: '0',
+    operations: { one_time_payment: true, subscription: true, refund: true, coin_change: true, gasfree: true },
+    sponsorContracts: {}, zeroNativeRevoke: false,
+  }])
 
   assert.equal(
     tronMerchantTokenMessage(NILE, TRON, 1700000000, 'https://api-test.p2flux.com/tron'),
@@ -297,4 +306,33 @@ test('handleNotification: a Tron payment.paid (tx_id) is confirmed through the T
   assert.equal(r.confirmed, true, JSON.stringify(r))
   assert.equal(r.dedupeKey, `${reference}:0x${TXID}`)
   assert.deepEqual(calls[0]!.body, { intent, tx_id: TXID })
+})
+
+test('handleSubscriptionCreated: a hex salt is only for a Tron event; a Base event throws as before', async () => {
+  const hex = '0x' + '5a'.repeat(32)
+  const baseEvent = JSON.stringify({ id: 'e', type: 'subscription.created', data: { subscription: 'p2s2.k1.abc.mac', subscription_id: '0x' + 'cd'.repeat(32), salt: '1' } })
+  const { impl, calls } = api()
+  await assert.rejects(p2flux(impl).handleSubscriptionCreated(baseEvent, signed(baseEvent), { salt: hex, keys: KEYS, now: T }), TypeError)
+  await assert.rejects(p2flux(impl).handleSubscriptionCreated('not json', 'x', { salt: hex }), TypeError)
+  const tronEvent = JSON.stringify({ id: 'e', type: 'subscription.created', data: { network: 'tron', subscription: tok('p2ts1', { salt: '0x' + '11'.repeat(32) }), subscription_id: '0x' + 'cd'.repeat(32) } })
+  assert.equal((await p2flux(impl).handleSubscriptionCreated(tronEvent, signed(tronEvent), { salt: hex, keys: KEYS, now: T })).reason, 'NOT_YOUR_SETUP')
+  assert.equal(calls.length, 0)
+})
+
+test('Base-only options on a Tron call are refused locally, naming them, before any request', async () => {
+  const { impl, calls } = api()
+  const client = p2flux(impl)
+  const refused = (names: string[]) => (e: unknown) =>
+    e instanceof P2FluxError && e.status === 'INVALID_REQUEST' && e.action === 'INVALID_REQUEST' && JSON.stringify(e.raw.options) === JSON.stringify(names) && String(e.raw.detail).includes(names[0]!)
+  await assert.rejects(client.createPayment({ recipient: TRON, amount: '1', gasPaymentMode: 'payment_token', contractVersion: 2, privatePayment: 'hinkal', exchange: true }), refused(['gasPaymentMode', 'contractVersion', 'privatePayment', 'exchange']))
+  await assert.rejects(client.createPayment({ recipient: TRON, amount: '1', confirmation: 'fast' }), refused(['confirmation']))
+  await assert.rejects(client.createSubscription({ recipient: TRON, amount: '10', period: 86400, allowance: 'unlimited', returnUrl: 'https://s.example' }), refused(['allowance', 'returnUrl']))
+  await assert.rejects(client.createPaymentLink({ kind: 'once', recipient: TRON, amount: '5', privatePayment: 'hinkal' }), refused(['privatePayment']))
+  await assert.rejects(client.resolvePayment(tok('p2t2'), { sponsored: true }), refused(['sponsored']))
+  await assert.rejects(client.verifyPayment(tok('p2t2'), TXID, 'receipt'), refused(['settlementReceipt']))
+  await assert.rejects(client.prepareRefund({ subscription: tok('p2ts1'), txHash: '0x' + TXID }, '1'), refused(['subscription']))
+  const c = await client.charge(tok('p2ts1'), { merchantRef: 'INV-1' })
+  assert.ok(!c.ok && c.status === 'INVALID_REQUEST' && c.action === 'INVALID_REQUEST' && !c.retryable && c.network === 'tron')
+  assert.deepEqual(c.raw.options, ['merchantRef'])
+  assert.equal(calls.length, 0, 'nothing was sent')
 })

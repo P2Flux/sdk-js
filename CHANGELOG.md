@@ -8,7 +8,7 @@
   new `tronApiUrl` option) when the recipient is a `T...` address or the token is Tron's (`p2t...` intents,
   setups, subscriptions and refunds; `p2l1`/`p2lm1` links by their chain id). Everything else goes to the Base
   API exactly as before. Without a known Tron API a Tron call fails with `TRON_NOT_CONFIGURED`
-  (action `CONTACT_SUPPORT`; `charge()` returns it as a result).
+  (action `INVALID_REQUEST`; `charge()` returns it as a result).
 - Routed: `createPayment`, `resolvePayment`, `verifyPayment` (Tron: the transaction id is optional; `tx_id`
   without 0x), `recoverPayment` (Tron: verify without an id), `createSubscription` (Tron `setup` read into
   `setupToken`, the salt read from it), `handleSubscriptionCreated`, `charge`, `status`, `createPaymentLink`,
@@ -18,6 +18,12 @@
   `handleNotification` (Tron `payment.paid` with `tx_id`).
 - Dual merchants: `tronRecipient` on `createPayment` and `createPaymentLink` (sent as `tron_recipient` to the
   Base API).
+- Base-only options on a Tron call (`gasPaymentMode`, `contractVersion`, `privatePayment`, `exchange`,
+  `exchangeToleranceBps`, `confirmation`, `tronRecipient` with a `T...` recipient, `allowance`, subscription
+  `returnUrl`, `sponsored`, `settlementReceipt`, a charge's `merchantRef`, a Tron capability as a refund original)
+  are refused locally: `INVALID_REQUEST`, `raw.reason` `BASE_ONLY_OPTION`, `raw.options`; `charge()` returns it.
+- Tron `status` fills `periodStart` / `periodEnd` (from the API's `next_charge_at`, `period` and periods);
+  `capabilities({ network: 'tron' })` maps its token into `tokens` (Tron does not name the contract: `address` '').
 - New: `subscriptionRegistered({ subscriptionId, network: 'tron' })`, the low-level `p2flux.tron.post(path,
   body)`, `normalizeWebhookEvent(event)`, `tronMerchantTokenMessage(...)`, type `Network`.
 - New fields (all optional): `network` and `txId` on payments, verify/recover, charges, subscription setups and
@@ -29,10 +35,10 @@
 - Codes: `NETWORK_FEE_HIGH`, `TOKEN_FEE_ENABLED` (`RETRY_LATER`), `NETWORK_FEE_ABOVE_SIGNED_MAX`,
   `PAYER_PERMISSIONS_CHANGED`, `PAYER_PERMISSIONS_UNSUPPORTED` (`CUSTOMER_ACTION_REQUIRED`),
   `REFUND_PAYER_UNSUPPORTED`, `REFUND_RECORDED_ELSEWHERE` (`INVALID_REQUEST`), `EXCHANGE_NOT_SELLER` (type only),
-  `TRON_NOT_CONFIGURED` and the action `CONTACT_SUPPORT`. A Tron code this SDK does not know keeps the Tron API's action.
+  `TRON_NOT_CONFIGURED` (`INVALID_REQUEST`). No new action value. A Tron code this SDK does not know keeps the Tron API's action.
 
-Base callers: nothing changes. The only Base-visible differences are the new optional fields, and that
-`handleSubscriptionCreated` now accepts a hex salt (Tron's) where it threw a TypeError before.
+Base callers: nothing changes beyond the new optional fields. A hex salt in `handleSubscriptionCreated` is
+accepted only for a Tron event; with a Base event it throws the same TypeError as before.
 
 ## 0.16.0 - 2026-11-27
 

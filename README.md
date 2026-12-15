@@ -360,8 +360,10 @@ else if (v.code === 'PAYMENT_NOT_FOUND') wait(v.status) // 'waiting', 'underpaid
 
 Every result now carries `network` (`'base'` or `'tron'`) and `txId`: the network's own transaction id (Tron
 without `0x`). The old `txHash` stays and holds `0x` + the Tron id on Tron answers, so code that reads it keeps
-working. `raw` is always the untouched API body. The Base-only options (`gasPaymentMode`, `contractVersion`,
-`privatePayment`, `exchange`, `confirmation`) are refused by the Tron API.
+working. `raw` is always the untouched API body. Base-only options (`gasPaymentMode`, `contractVersion`,
+`privatePayment`, `exchange`, `confirmation`, a subscription's `allowance` and `returnUrl`, a charge's
+`merchantRef`) are refused on Tron before any request: `INVALID_REQUEST` with `raw.reason` `BASE_ONLY_OPTION`
+and the options named in `raw.options`.
 
 **Subscriptions are per network.** A `T...` recipient creates a Tron subscription; its capability (`p2ts1...`)
 is charged, read and refunded on Tron. There is no cross-network subscription: a buyer who wants to move
