@@ -14,8 +14,10 @@
  * with settlement receipts, recovery, subscription setup/finalize/charge/status, cancellation,
  * allowance revocation, refunds. No raw REST calls are needed for a normal integration.
  */
-export type ChargeStatus = 'CHARGED' | 'ALREADY_CHARGED' | 'CONFIRMING' | 'PAYMENT_CONFIRMING' | 'PAYMENT_NOT_FOUND' | 'PAYMENT_RECOVERY_INCONSISTENT' | 'RECOVERY_UNAVAILABLE' | 'REFUNDED' | 'REFUND_CONFIRMING' | 'REFUND_AMOUNT_INVALID' | 'REFUND_WRONG_MERCHANT' | 'REFUND_TRANSACTION_MISMATCH' | 'REFUND_ORIGINAL_PAYMENT_INVALID' | 'INVALID_REFUND_TOKEN' | 'REFUND_TOKEN_EXPIRED' | 'NOT_DUE' | 'INSUFFICIENT_BALANCE' | 'INSUFFICIENT_ALLOWANCE' | 'PERMISSION_REVOKED' | 'SUBSCRIPTION_EXPIRED' | 'INVALID_SUBSCRIPTION' | 'INVALID_REQUEST' | 'AMOUNT_OUT_OF_BOUNDS' | 'PERIOD_OUT_OF_BOUNDS' | 'RPC_ERROR' | 'RELAYER_ERROR' | 'TRANSACTION_REVERTED' | 'INTERNAL_ERROR' | 'NETWORK_ERROR' | 'RATE_LIMITED' | 'CONCURRENCY_LIMIT' | 'GAS_TOO_HIGH' | 'GAS_QUOTE_UNAVAILABLE' | 'GAS_FEE_TOO_HIGH' | 'RELAYER_TX_COST_TOO_HIGH' | 'RELAYER_BUDGET_EXCEEDED' | 'RELAYER_NOT_READY' | 'RPC_BUSY' | 'PAYMENT_TOKEN_GAS_UNSUPPORTED' | 'PAYMENT_TOKEN_GAS_UNAVAILABLE' | 'PAYMENT_TOKEN_GAS_QUOTE_EXPIRED' | 'PAYMENT_TOKEN_GAS_LIMIT_EXCEEDED' | 'INVALID_GAS_QUOTE' | 'INSUFFICIENT_PAYMENT_TOKEN_FOR_GAS' | 'SPONSORED_TRANSACTION_FAILED' | 'SPONSORED_PERMIT_FAILED' | 'SPONSORSHIP_CONFIRMING' | 'INVALID_INTENT' | 'INTENT_EXPIRED' | 'INVALID_REFERENCE' | 'INVALID_LINK' | 'LINK_EXPIRED' | 'LINK_UNAVAILABLE' | 'ALREADY_SUBSCRIBED' | 'PAYER_SANCTIONED' | 'RECIPIENT_SANCTIONED' | 'INVALID_SETUP_TOKEN' | 'SETUP_TOKEN_EXPIRED' | 'INVALID_CANCEL_TOKEN' | 'CANCEL_TOKEN_EXPIRED' | 'TERMS_MISMATCH' | 'PERMISSION_NOT_FOUND' | 'TRANSACTION_NOT_FOUND' | 'PAYMENT_ALREADY_PROCESSED' | 'SETTLED_ELSEWHERE' | 'AMOUNT_BELOW_FEES' | 'WRONG_SPENDER' | 'WRONG_TOKEN' | 'INVALID_EXTRA_DATA' | 'INVALID_SIGNATURE' | 'SIGNATURE_VALIDATION_TOO_EXPENSIVE' | 'UNSUPPORTED_SIGNATURE_FORMAT' | 'WEBHOOK_SIGNATURE_INVALID' | 'WEBHOOK_TOO_OLD';
-export type MerchantAction = 'SUCCESS' | 'WAIT' | 'RETRY_LATER' | 'CUSTOMER_ACTION_REQUIRED' | 'STOP_SUBSCRIPTION' | 'INVALID_REQUEST';
+export type ChargeStatus = 'CHARGED' | 'ALREADY_CHARGED' | 'CONFIRMING' | 'PAYMENT_CONFIRMING' | 'PAYMENT_NOT_FOUND' | 'PAYMENT_RECOVERY_INCONSISTENT' | 'RECOVERY_UNAVAILABLE' | 'REFUNDED' | 'REFUND_CONFIRMING' | 'REFUND_AMOUNT_INVALID' | 'REFUND_WRONG_MERCHANT' | 'REFUND_TRANSACTION_MISMATCH' | 'REFUND_ORIGINAL_PAYMENT_INVALID' | 'INVALID_REFUND_TOKEN' | 'REFUND_TOKEN_EXPIRED' | 'NOT_DUE' | 'INSUFFICIENT_BALANCE' | 'INSUFFICIENT_ALLOWANCE' | 'PERMISSION_REVOKED' | 'SUBSCRIPTION_EXPIRED' | 'INVALID_SUBSCRIPTION' | 'INVALID_REQUEST' | 'AMOUNT_OUT_OF_BOUNDS' | 'PERIOD_OUT_OF_BOUNDS' | 'RPC_ERROR' | 'RELAYER_ERROR' | 'TRANSACTION_REVERTED' | 'INTERNAL_ERROR' | 'NETWORK_ERROR' | 'RATE_LIMITED' | 'CONCURRENCY_LIMIT' | 'GAS_TOO_HIGH' | 'GAS_QUOTE_UNAVAILABLE' | 'GAS_FEE_TOO_HIGH' | 'RELAYER_TX_COST_TOO_HIGH' | 'RELAYER_BUDGET_EXCEEDED' | 'RELAYER_NOT_READY' | 'RPC_BUSY' | 'PAYMENT_TOKEN_GAS_UNSUPPORTED' | 'PAYMENT_TOKEN_GAS_UNAVAILABLE' | 'PAYMENT_TOKEN_GAS_QUOTE_EXPIRED' | 'PAYMENT_TOKEN_GAS_LIMIT_EXCEEDED' | 'INVALID_GAS_QUOTE' | 'INSUFFICIENT_PAYMENT_TOKEN_FOR_GAS' | 'SPONSORED_TRANSACTION_FAILED' | 'SPONSORED_PERMIT_FAILED' | 'SPONSORSHIP_CONFIRMING' | 'INVALID_INTENT' | 'INTENT_EXPIRED' | 'INVALID_REFERENCE' | 'INVALID_LINK' | 'LINK_EXPIRED' | 'LINK_UNAVAILABLE' | 'ALREADY_SUBSCRIBED' | 'PAYER_SANCTIONED' | 'RECIPIENT_SANCTIONED' | 'INVALID_SETUP_TOKEN' | 'SETUP_TOKEN_EXPIRED' | 'INVALID_CANCEL_TOKEN' | 'CANCEL_TOKEN_EXPIRED' | 'TERMS_MISMATCH' | 'PERMISSION_NOT_FOUND' | 'TRANSACTION_NOT_FOUND' | 'PAYMENT_ALREADY_PROCESSED' | 'SETTLED_ELSEWHERE' | 'AMOUNT_BELOW_FEES' | 'WRONG_SPENDER' | 'WRONG_TOKEN' | 'INVALID_EXTRA_DATA' | 'INVALID_SIGNATURE' | 'SIGNATURE_VALIDATION_TOO_EXPENSIVE' | 'UNSUPPORTED_SIGNATURE_FORMAT' | 'WEBHOOK_SIGNATURE_INVALID' | 'WEBHOOK_TOO_OLD' | 'NETWORK_FEE_HIGH' | 'NETWORK_FEE_ABOVE_SIGNED_MAX' | 'TOKEN_FEE_ENABLED' | 'PAYER_PERMISSIONS_CHANGED' | 'PAYER_PERMISSIONS_UNSUPPORTED' | 'REFUND_PAYER_UNSUPPORTED' | 'REFUND_RECORDED_ELSEWHERE' | 'EXCHANGE_NOT_SELLER' | 'TRON_NOT_CONFIGURED';
+export type MerchantAction = 'SUCCESS' | 'WAIT' | 'RETRY_LATER' | 'CUSTOMER_ACTION_REQUIRED' | 'STOP_SUBSCRIPTION' | 'INVALID_REQUEST' | 'CONTACT_SUPPORT';
+/** Which network, and so which P2Flux API, an answer is about: USDC on Base or USDT on Tron. */
+export type Network = 'base' | 'tron';
 export type ChargeResult = {
     status: ChargeStatus;
     /** True for CHARGED and ALREADY_CHARGED - both mean "this period is paid". */
@@ -35,6 +37,16 @@ export type ChargeResult = {
     merchantRef?: string;
     /** With merchantRef on an API that sends it: true only when the creator proved control of the receiving wallet (merchant token or partner key). Anyone can create a payment to any wallet with any merchantRef. */
     merchantRefVerified?: boolean;
+    network?: Network;
+    /** The network's own transaction id: Base the 0x hash, Tron the 64 hex digits without 0x (`txHash` is `0x` + it). */
+    txId?: string;
+    /** Tron renewals: what the charge settled (decimal USDT) and the period it paid for (ISO). */
+    net?: string;
+    fee?: string;
+    fixedFee?: string;
+    gasReimbursement?: string;
+    periodStart?: string;
+    periodEnd?: string;
     /** The raw API body, for logging or fields added after this SDK was written. */
     raw: Record<string, unknown>;
 };
@@ -54,6 +66,10 @@ export type SubscriptionStatus = {
     merchantRef?: string;
     /** With merchantRef on an API that sends it: true only when the creator proved control of the receiving wallet (merchant token or partner key). Anyone can create a payment to any wallet with any merchantRef. */
     merchantRefVerified?: boolean;
+    network?: Network;
+    /** Tron: whether the payer's allowance and balance cover one renewal now (Tron has no unlimited flag: `allowanceUnlimited` is false). */
+    allowanceOk?: boolean;
+    balanceOk?: boolean;
     raw: Record<string, unknown>;
 };
 /** Calldata for the customer's own wallet to send. P2Flux cannot revoke wallet authority. */
@@ -92,6 +108,8 @@ export type RecoveredPayment = {
     /** With merchantRef on an API that sends it: true only when the creator proved control of the receiving wallet (merchant token or partner key). Anyone can create a payment to any wallet with any merchantRef. */
     merchantRefVerified?: boolean;
     referenceSalt?: string;
+    network?: Network;
+    txId?: string;
     raw: Record<string, unknown>;
 };
 /**
@@ -168,6 +186,12 @@ export type RefundOriginal = {
     subscription: string;
     txHash: string;
     periodIndex?: number;
+} | {
+    intent: string;
+    txId: string;
+} | {
+    manage: string;
+    txId: string;
 };
 export type RefundPreparation = {
     /**
@@ -190,6 +214,22 @@ export type RefundPreparation = {
     refundAmount: string;
     refundAmountUnits: string;
     expiresAt: number;
+    network?: Network;
+    /**
+     * Tron: the exact USDT transfer the merchant's wallet signs and sends (base58 addresses, units). Nothing
+     * else refunds this payment. Then call `verifyRefund` with its transaction id.
+     */
+    transfer?: {
+        from: string;
+        contract: string;
+        function: string;
+        to: string;
+        amountUnits: string;
+    };
+    /** Tron: what was refunded of this payment before this one. */
+    refundedUnits?: string;
+    /** Tron: the hosted refund page for this refund, when the API names one. */
+    checkoutUrl?: string;
     raw: Record<string, unknown>;
 };
 export type RefundVerification = {
@@ -205,6 +245,11 @@ export type RefundVerification = {
     merchantRef?: string;
     /** With merchantRef on an API that sends it: true only when the creator proved control of the receiving wallet (merchant token or partner key). Anyone can create a payment to any wallet with any merchantRef. */
     merchantRefVerified?: boolean;
+    network?: Network;
+    txId?: string;
+    /** Tron: everything refunded of the payment so far, and whether that is all of it. */
+    refundedUnits?: string;
+    refundState?: 'refunded' | 'partially_refunded';
     raw: Record<string, unknown>;
 };
 /** Terms for a one-time payment: who gets paid, and how much USDC (decimal string, "12.50"). */
@@ -284,6 +329,12 @@ export type PaymentTerms = {
      * Needs an API with confirmation levels (older ones refuse the field).
      */
     confirmation?: ConfirmationLevel;
+    /**
+     * Optional, a Base `recipient` only: the same merchant's Tron address (`T...`). The hosted checkout then lets
+     * the buyer pay USDC on Base or USDT on Tron; it is one order, paid once, and verify names the network.
+     * A Tron-only merchant passes its `T...` address as `recipient` instead (no Base wallet needed).
+     */
+    tronRecipient?: string;
 };
 /** What one sponsored operation will cost the buyer, and how long the price stands. */
 export type NetworkFeeQuote = {
@@ -364,6 +415,9 @@ export type PaymentIntent = {
     contractVersion?: 2;
     /** The fee split in base units, when the API states it. v2 adds the registry rate and any scheduled change. */
     fees?: PaymentFees;
+    network?: Network;
+    /** Echoed when created with `tronRecipient`. */
+    tronRecipient?: string;
     raw: Record<string, unknown>;
 };
 export type PaymentFees = {
@@ -408,6 +462,7 @@ export type ResolvedPayment = {
     exchangeToleranceBps?: number;
     /** Present (true) once an exchange transfer was seen: show that state, never offer a wallet payment too. */
     exchangeStarted?: boolean;
+    network?: Network;
     raw: Record<string, unknown>;
 };
 /** The result of asking P2Flux to settle a payment the buyer funded with a signature. */
@@ -534,6 +589,7 @@ export type SubscriptionCreatedResult = {
     allowance?: 'ready' | 'confirming' | 'unconfirmed' | 'failed';
     allowanceReady?: boolean;
     merchantRef?: string;
+    network?: Network;
 };
 export type VerifyWebhookOptions = {
     /** kid -> base64url public key. Default: the API's own, from `capabilities()`, fetched once and cached. */
@@ -581,6 +637,17 @@ export type PaymentVerification = {
     /** With merchantRef on an API that sends it: true only when the creator proved control of the receiving wallet (merchant token or partner key). Anyone can create a payment to any wallet with any merchantRef. */
     merchantRefVerified?: boolean;
     referenceSalt?: string;
+    /** The network that received the payment (a dual merchant's Base order can be paid on Tron). */
+    network?: Network;
+    /** The network's own transaction id (Tron: without 0x; `txHash` is then `0x` + it). */
+    txId?: string;
+    /** Tron: `paid` or `overpaid`; every transaction that paid it, what arrived, from whom and when. */
+    status?: string;
+    txIds?: string[];
+    paid?: string;
+    payer?: string;
+    paidAt?: number;
+    late?: boolean;
     raw: Record<string, unknown>;
 } | {
     valid: false;
@@ -589,6 +656,9 @@ export type PaymentVerification = {
     action: MerchantAction;
     /** Extra detail where the API gives one, e.g. `UNRELATED_SETTLEMENT_SAME_REFERENCE` with `INVALID_REFERENCE`. */
     reason?: string;
+    network?: Network;
+    /** Tron, with PAYMENT_NOT_FOUND: where the order stands (`none`, `waiting`, `underpaid`, `late`, `possible`...). */
+    status?: string;
     raw: Record<string, unknown>;
 };
 /** Terms for a subscription: USDC per period, period length in seconds, optional end (unix). */
@@ -655,6 +725,7 @@ export type SubscriptionSetup = {
     feeBps?: number;
     pendingChange?: PendingFeeChange;
     pendingChanges?: PendingFeeChange[];
+    network?: Network;
     raw: Record<string, unknown>;
 };
 /** The authoritative terms plus the exact EIP-712 payload the customer's wallet signs. */
@@ -766,6 +837,8 @@ export type PaymentLinkTerms = {
     merchantRef?: string;
     /** `once` and `reusable` links: as `PaymentTerms.confirmation`. Not for subscriptions (renewals always wait for the safe block). */
     confirmation?: ConfirmationLevel;
+    /** As `PaymentTerms.tronRecipient`: a Base link that also takes USDT on Tron. A `T...` `recipient` makes a Tron-only link. */
+    tronRecipient?: string;
 };
 /** A link's terms, as the API states them. */
 export type PaymentLinkTermsView = {
@@ -793,6 +866,8 @@ export type PaymentLinkTermsView = {
     merchantRef?: string;
     /** With merchantRef on an API that sends it: true only when the creator proved control of the receiving wallet (merchant token or partner key). Anyone can create a payment to any wallet with any merchantRef. */
     merchantRefVerified?: boolean;
+    network?: Network;
+    tronRecipient?: string;
 };
 export type PaymentLink = PaymentLinkTermsView & {
     /** The public link token. Send `checkoutLink('link', link)` to buyers. */
@@ -859,6 +934,9 @@ export type PaymentLinkPayment = {
     refundable?: false;
     /** Manage view: `sanctioned`, or `unknown` for a privacy-service payment (not screened). */
     screening?: 'sanctioned' | 'unknown';
+    /** Set when the API names it: a dual link lists the payments of both networks. Tron ids without 0x. */
+    network?: Network;
+    txId?: string;
 };
 export type PaymentLinkSubscriber = {
     subscriptionId: string;
@@ -917,6 +995,12 @@ export type P2FluxOptions = {
     merchantToken?: string;
     /** For confirmed partners: `<kid>.<secret>`, sent as the `p2flux-partner-key` header. */
     partnerKey?: string;
+    /**
+     * The Tron API, for Tron tokens (`p2t...`), Tron links and `T...` addresses. Default `<apiUrl>/tron` for
+     * `https://api.p2flux.com` and `https://api-test.p2flux.com`; any other apiUrl needs it set, or Tron calls
+     * fail with TRON_NOT_CONFIGURED. Base calls never use it.
+     */
+    tronApiUrl?: string;
 };
 /** The pages of the checkout a link can open. */
 /** `link` opens a payment link for a buyer; `links` is the merchant's private overview of one. */
@@ -931,6 +1015,21 @@ export type SubscriptionSponsorship = {
     allowancePermit: Record<string, unknown>;
     networkFeeAuthorization: Record<string, unknown>;
 };
+/**
+ * One webhook event, the same shape from both APIs: the event's data plus `type`, `network` (default base)
+ * and `txId` (Tron `tx_id`, Base `tx_hash`). Pure - it checks nothing: run `verifyWebhook` first.
+ */
+export declare function normalizeWebhookEvent(event: Record<string, unknown>): Record<string, unknown> & {
+    type: string;
+    network: Network;
+    txId?: string;
+};
+/**
+ * The exact text a Tron receiving wallet signs (TronLink `signMessageV2`) for `createMerchantToken()` with a
+ * `T...` wallet: `merchantTokenMessage`'s, with the base58 address as is (it is case-sensitive) and the Tron
+ * chain id (`capabilities({ network: 'tron' }).chainId`). `apiUrl` is the Tron API's address.
+ */
+export declare function tronMerchantTokenMessage(chainId: number, wallet: string, issuedAt: number, apiUrl: string): string;
 /** The rule the API applies to a merchant_ref. */
 export declare const MERCHANT_REF: RegExp;
 /**
@@ -1076,7 +1175,9 @@ export declare function createP2Flux(options: P2FluxOptions): {
      *
      * Read it once at start-up rather than per checkout: it changes only when the deployment does.
      */
-    capabilities(): Promise<Capabilities>;
+    capabilities(options?: {
+        network?: Network;
+    }): Promise<Capabilities>;
     /**
      * Verify a payment against the chain. Returns a verdict, not an exception: `valid: false` with
      * `PAYMENT_CONFIRMING` means ask again in a few seconds about the SAME hash; the other codes
@@ -1087,7 +1188,7 @@ export declare function createP2Flux(options: P2FluxOptions): {
      * costs the API no chain reads. Verify deliberately ignores intent expiry: a settlement that
      * happened is a fact, however late you ask about it.
      */
-    verifyPayment(intent: string, txHash: string, settlementReceipt?: string): Promise<PaymentVerification>;
+    verifyPayment(intent: string, txHash?: string, settlementReceipt?: string): Promise<PaymentVerification>;
     /**
      * Create subscription terms and a signed setup token.
      *
@@ -1159,6 +1260,31 @@ export declare function createP2Flux(options: P2FluxOptions): {
     charge(subscriptionRef: string, options?: {
         merchantRef?: string;
     }): Promise<ChargeResult>;
+    /**
+     * Tron: the merchant's own look at a subscription its buyer registered through its setup - `pending` until
+     * the buyer paid period 0, then `active` with `subscription`, the capability `charge()` renews with. For a
+     * buyer who closed the tab before your page heard of it. Needs a merchant token for the receiving wallet
+     * (or a partner key). Base has no such call: its capability comes from the checkout or the webhook.
+     */
+    subscriptionRegistered(input: {
+        subscriptionId: string;
+        network: "tron";
+    }): Promise<{
+        network: Network;
+        subscriptionId: string;
+        state: "pending" | "active";
+        subscription?: string;
+        nextChargeAt?: number;
+        merchantRef?: string;
+        raw: Record<string, unknown>;
+    }>;
+    /**
+     * The Tron API itself, for what this client does not wrap: `post(path, body)` answers the body or throws
+     * P2FluxError as every other call does. Checkout internals (GasFree, push fee, energy) are not wrapped on purpose.
+     */
+    tron: {
+        post: (path: string, body?: Record<string, unknown>) => Promise<Record<string, unknown>>;
+    };
     /**
      * Create a payment link - nothing is stored. Send `checkoutLink('link', link.link)` to buyers
      * (e-mail, chat, QR); keep `link.manage` for yourself.

@@ -17,11 +17,24 @@
 import { keccak256 } from './keccak.js';
 /** Wire shape: `txHash` is `tx_hash`, and the settlement key stays whatever the caller passed. */
 const refundBody = (original) => {
-    const { txHash, periodIndex, ...rest } = original;
+    const { txHash, txId, periodIndex, ...rest } = original;
     return {
         ...rest,
-        tx_hash: txHash,
+        tx_hash: txHash ?? txId,
         ...(periodIndex === undefined ? {} : { period_index: periodIndex }),
+    };
+};
+/** A Tron payment's refund: its own intent or the link's manage token, and the payment's `tx_id` (no 0x). */
+const tronOriginal = (original) => {
+    const o = original;
+    return tronToken(o.intent ?? o.manage);
+};
+const tronRefundBody = (original) => {
+    const o = original;
+    return {
+        ...(o.intent === undefined ? {} : { intent: o.intent }),
+        ...(o.manage === undefined ? {} : { manage: o.manage }),
+        tx_id: bareTx(o.txId ?? o.txHash ?? ''),
     };
 };
 export class P2FluxError extends Error {
@@ -125,6 +138,15 @@ const ACTIONS = {
     RECIPIENT_SANCTIONED: 'INVALID_REQUEST',
     WEBHOOK_SIGNATURE_INVALID: 'INVALID_REQUEST',
     WEBHOOK_TOO_OLD: 'INVALID_REQUEST',
+    // Tron renewals, as the Tron API maps them: an energy price spike waits; only a new signature fixes the rest.
+    NETWORK_FEE_HIGH: 'RETRY_LATER',
+    TOKEN_FEE_ENABLED: 'RETRY_LATER',
+    NETWORK_FEE_ABOVE_SIGNED_MAX: 'CUSTOMER_ACTION_REQUIRED',
+    PAYER_PERMISSIONS_CHANGED: 'CUSTOMER_ACTION_REQUIRED',
+    PAYER_PERMISSIONS_UNSUPPORTED: 'CUSTOMER_ACTION_REQUIRED',
+    REFUND_PAYER_UNSUPPORTED: 'INVALID_REQUEST',
+    REFUND_RECORDED_ELSEWHERE: 'INVALID_REQUEST',
+    TRON_NOT_CONFIGURED: 'CONTACT_SUPPORT',
 };
 const linkTerms = (b) => ({
     kind: b.kind,
@@ -144,14 +166,19 @@ const linkTerms = (b) => ({
     ...(b.periods ? { periods: b.periods } : {}),
     ...(b.suspend_after_days ? { suspendAfterDays: b.suspend_after_days } : {}),
     ...refEcho(b),
+    network: networkOf(b, TRON_CHAINS.has(b.chain_id)),
+    ...(typeof b.tron_recipient === 'string' ? { tronRecipient: b.tron_recipient } : {}),
 });
+/* A Tron payment names `tx_id`, `paid_units` and `paid_at` where a Base one has `tx_hash`, `amount_units` and `timestamp`. */
 const linkPayment = (p) => ({
-    txHash: p.tx_hash,
+    txHash: (p.tx_hash ?? (typeof p.tx_id === 'string' ? `0x${p.tx_id}` : undefined)),
     blockNumber: p.block_number,
     reference: p.reference,
-    amountUnits: p.amount_units,
+    amountUnits: (p.amount_units ?? p.paid_units),
     ...(p.payer ? { payer: p.payer } : {}),
-    ...(p.timestamp ? { timestamp: p.timestamp } : {}),
+    ...(p.timestamp ?? p.paid_at ? { timestamp: (p.timestamp ?? p.paid_at) } : {}),
+    ...(p.network === 'tron' || p.network === 'base' ? { network: p.network } : {}),
+    ...(typeof p.tx_id === 'string' ? { txId: bareTx(p.tx_id) } : {}),
     ...(p.refundable === false ? { refundable: false } : {}),
     ...(p.screening === 'sanctioned' || p.screening === 'unknown' ? { screening: p.screening } : {}),
 });
@@ -222,18 +249,70 @@ const networkFeeQuote = (raw) => ({
     quote: raw.quote,
     raw,
 });
-/** The reference inside a P2Flux intent token, read without checking its signature (the API checks that). */
-function intentReference(intent) {
+/** The JSON inside a P2Flux token (`<prefix>.<kid>.<payload>.<mac>`), read without checking its signature (the API checks that). */
+function tokenPayload(token) {
     try {
-        const part = intent.split('.')[2] ?? '';
+        const part = token.split('.')[2] ?? '';
         const b64 = part.replace(/-/g, '+').replace(/_/g, '/');
         const json = typeof atob === 'function' ? atob(b64 + '='.repeat((4 - (b64.length % 4)) % 4)) : '';
-        const reference = JSON.parse(json).reference;
-        return typeof reference === 'string' ? reference : '';
+        const payload = JSON.parse(json);
+        return payload && typeof payload === 'object' ? payload : {};
     }
     catch {
-        return '';
+        return {};
     }
+}
+/** The reference inside a P2Flux intent token, read without checking its signature (the API checks that). */
+function intentReference(intent) {
+    const reference = tokenPayload(intent).reference;
+    return typeof reference === 'string' ? reference : '';
+}
+/** A Tron address as the Tron API takes it: base58, starting with T. */
+const TRON_ADDRESS = /^T[1-9A-HJ-NP-Za-km-z]{33}$/;
+/** Tron mainnet and Nile. A payment link carries its chain id; every other one is Base. */
+const TRON_CHAINS = new Set([728126428, 3448148188]);
+/** The P2Flux APIs whose Tron API is at `<apiUrl>/tron`. */
+const TRON_DEFAULT = new Set(['https://api.p2flux.com', 'https://api-test.p2flux.com']);
+/**
+ * Does this token belong to the Tron API? Its own tokens all start `p2t` (p2t1/p2t2 intents, p2tsetup1,
+ * p2ts1, p2trefund1); a payment link (`p2l1`/`p2lm1`, one format on both) by the chain id inside it.
+ */
+const tronToken = (token) => typeof token === 'string' &&
+    (token.startsWith('p2t') || ((token.startsWith('p2l1.') || token.startsWith('p2lm1.')) && TRON_CHAINS.has(tokenPayload(token).c)));
+/** Tron transaction ids travel without 0x (the Tron API refuses it); the Base-shaped `txHash` carries it. */
+const bareTx = (id) => id.replace(/^0x/i, '');
+/** The network an answer is about: the API's own word when it gives one, else the API that answered. */
+const networkOf = (body, tron) => body.network === 'tron' || body.network === 'base' ? body.network : tron ? 'tron' : 'base';
+/** `txId` from an answer: Tron's `tx_id`, else Base's `tx_hash` (without 0x when it names a Tron transaction). */
+const txIdOf = (body, network, hashKey = 'tx_hash', idKey = 'tx_id') => {
+    const id = body[idKey] ?? body[hashKey];
+    return typeof id === 'string' ? { txId: network === 'tron' ? bareTx(id) : id } : {};
+};
+/**
+ * One webhook event, the same shape from both APIs: the event's data plus `type`, `network` (default base)
+ * and `txId` (Tron `tx_id`, Base `tx_hash`). Pure - it checks nothing: run `verifyWebhook` first.
+ */
+export function normalizeWebhookEvent(event) {
+    const data = (event?.data && typeof event.data === 'object' ? event.data : {});
+    const network = networkOf(data, false);
+    return { ...data, type: typeof event?.type === 'string' ? event.type : '', network, ...txIdOf(data, network) };
+}
+/**
+ * The exact text a Tron receiving wallet signs (TronLink `signMessageV2`) for `createMerchantToken()` with a
+ * `T...` wallet: `merchantTokenMessage`'s, with the base58 address as is (it is case-sensitive) and the Tron
+ * chain id (`capabilities({ network: 'tron' }).chainId`). `apiUrl` is the Tron API's address.
+ */
+export function tronMerchantTokenMessage(chainId, wallet, issuedAt, apiUrl) {
+    return [
+        'P2Flux merchant token',
+        '',
+        'This signature only raises your P2Flux API limits. It moves no funds and approves nothing.',
+        '',
+        `Wallet: ${wallet}`,
+        `API: ${new URL(apiUrl).origin}`,
+        `Chain ID: ${chainId}`,
+        `Issued at: ${issuedAt}`,
+    ].join('\n');
 }
 /** `merchant_ref` / `merchant_ref_verified` from an answer, in camelCase; nothing when absent. */
 const refEcho = (b) => ({
@@ -326,7 +405,8 @@ const pendingOf = (b) => ({
 });
 const paymentFees = (f) => ({
     paymentFeeUnits: f.payment_fee_units,
-    fixedNetworkFeeUnits: f.fixed_network_fee_units,
+    // Tron names it fixed_fee_units.
+    fixedNetworkFeeUnits: (f.fixed_network_fee_units ?? f.fixed_fee_units),
     merchantNetUnits: f.merchant_net_units,
     ...(typeof f.fee_bps === 'number' ? { feeBps: f.fee_bps } : {}),
     ...(typeof f.partner_rate === 'boolean' ? { partnerRate: f.partner_rate } : {}),
@@ -410,14 +490,17 @@ export function createP2Flux(options) {
         ...(options.merchantToken ? { 'p2flux-merchant-token': options.merchantToken } : {}),
         ...(options.partnerKey ? { 'p2flux-partner-key': options.partnerKey } : {}),
     };
-    const post = async (path, body) => {
+    /* The Tron API: its own process with the same /v1 paths, under /tron on P2Flux's hosts. Resolved here and
+     * only checked when a Tron call is made, so a Base-only merchant never meets it. */
+    const tronBase = (options.tronApiUrl ?? (TRON_DEFAULT.has(base) ? `${base}/tron` : '')).replace(/\/$/, '');
+    const send = async (root, path, body, method = 'POST') => {
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), timeoutMs);
         try {
-            const res = await fetchImpl(`${base}${path}`, {
-                method: 'POST',
+            const res = await fetchImpl(`${root}${path}`, {
+                method,
                 headers: limitHeaders,
-                body: JSON.stringify(body),
+                ...(method === 'POST' ? { body: JSON.stringify(body) } : {}),
                 signal: controller.signal,
             });
             const parsed = (await res.json().catch(() => ({})));
@@ -432,6 +515,7 @@ export function createP2Flux(options) {
             clearTimeout(timer);
         }
     };
+    const post = (path, body) => send(base, path, body);
     /** Throwing variant for non-charge calls, where every failure really is exceptional. */
     const postOrThrow = async (path, body) => {
         const { httpStatus, body: payload } = await post(path, body);
@@ -441,9 +525,26 @@ export function createP2Flux(options) {
         }
         return payload;
     };
+    const tronRequest = async (path, body, method = 'POST') => {
+        if (!tronBase)
+            throw new P2FluxError('TRON_NOT_CONFIGURED', 'CONTACT_SUPPORT');
+        return send(tronBase, path, body, method);
+    };
+    /* As postOrThrow; a code this SDK does not know yet keeps the action the Tron API sent with it. */
+    const tronPostOrThrow = async (path, body, method = 'POST') => {
+        const { httpStatus, body: payload } = await tronRequest(path, body, method);
+        if (httpStatus >= 400) {
+            const status = payload.error ?? 'INTERNAL_ERROR';
+            throw new P2FluxError(status, ACTIONS[status] ?? payload.action ?? 'RETRY_LATER', payload);
+        }
+        return payload;
+    };
+    /** The API a call goes to: Base, exactly as before, unless the token or address is Tron's. */
+    const api = (tron) => (tron ? { post: tronRequest, postOrThrow: tronPostOrThrow } : { post, postOrThrow });
     /* A charge answer, whether it came from /v1/charges or from "collect now" on a payment link. */
-    const chargeAt = async (path, payload) => {
-        const body = await post(path, payload)
+    const chargeAt = async (path, payload, tron = false) => {
+        const body = await api(tron)
+            .post(path, payload)
             .then((res) => res.body)
             // An unreachable API is not a payment outcome, but a merchant loop should not have to
             // try/catch around it either: it comes back as NETWORK_ERROR / RETRY_LATER like any other
@@ -464,6 +565,14 @@ export function createP2Flux(options) {
             periodIndex: body.period_index,
             nextPeriodAt: body.next_period_at,
             ...refEcho(body),
+            network: networkOf(body, tron),
+            ...txIdOf(body, networkOf(body, tron)),
+            ...(typeof body.net === 'string' ? { net: body.net } : {}),
+            ...(typeof body.fee === 'string' ? { fee: body.fee } : {}),
+            ...(typeof body.fixed_fee === 'string' ? { fixedFee: body.fixed_fee } : {}),
+            ...(typeof body.gas_reimbursement === 'string' ? { gasReimbursement: body.gas_reimbursement } : {}),
+            ...(typeof body.period_start === 'string' ? { periodStart: body.period_start } : {}),
+            ...(typeof body.period_end === 'string' ? { periodEnd: body.period_end } : {}),
             raw: body,
         };
     };
@@ -543,7 +652,9 @@ export function createP2Flux(options) {
          * recovery and refunds all start from it.
          */
         async createPayment(terms) {
-            const body = await postOrThrow('/v1/payments', {
+            // A `T...` recipient is a Tron-only merchant: the Tron API (which refuses the Base-only options).
+            const tron = TRON_ADDRESS.test(terms.recipient);
+            const body = await api(tron).postOrThrow('/v1/payments', {
                 recipient: terms.recipient,
                 amount: terms.amount,
                 ...(terms.gasPaymentMode === undefined ? {} : { gas_payment_mode: terms.gasPaymentMode }),
@@ -555,6 +666,7 @@ export function createP2Flux(options) {
                 ...(terms.exchange === undefined ? {} : { exchange: terms.exchange }),
                 ...(terms.exchangeToleranceBps === undefined ? {} : { exchange_tolerance_bps: terms.exchangeToleranceBps }),
                 ...(terms.confirmation === undefined ? {} : { confirmation: terms.confirmation }),
+                ...(terms.tronRecipient === undefined ? {} : { tron_recipient: terms.tronRecipient }),
             });
             const pay = (body.pay ?? {});
             return {
@@ -568,7 +680,8 @@ export function createP2Flux(options) {
                     token: pay.token,
                     recipient: pay.recipient,
                     amountUnits: pay.amount_units,
-                    reference: pay.reference,
+                    // Tron's pay block has no splitter (USDT goes straight to the merchant) and no reference of its own.
+                    reference: (pay.reference ?? body.reference),
                 },
                 ...(body.notify_url ? { notifyUrl: body.notify_url } : {}),
                 ...(body.return_url ? { returnUrl: body.return_url } : {}),
@@ -578,6 +691,8 @@ export function createP2Flux(options) {
                 ...exchangeEcho(body),
                 ...v2Echo(body),
                 ...(body.fees && typeof body.fees === 'object' ? { fees: paymentFees(body.fees) } : {}),
+                network: networkOf(body, tron),
+                ...(typeof body.tron_recipient === 'string' ? { tronRecipient: body.tron_recipient } : {}),
                 raw: body,
             };
         },
@@ -586,7 +701,10 @@ export function createP2Flux(options) {
          * `sponsored: true` (v2 `auto` payments only, buyer without ETH) also prices the sponsored payment.
          */
         async resolvePayment(intent, options = {}) {
-            const body = await postOrThrow('/v1/payments/resolve', { intent, ...(options.sponsored === true ? { sponsored: true } : {}) });
+            const tron = tronToken(intent);
+            const raw = await api(tron).postOrThrow('/v1/payments/resolve', { intent, ...(options.sponsored === true ? { sponsored: true } : {}) });
+            // Tron states the recipient, token, chain and units inside `pay`.
+            const body = tron ? { ...(raw.pay ?? {}), ...raw } : raw;
             return {
                 recipient: body.recipient,
                 amount: body.amount,
@@ -607,7 +725,8 @@ export function createP2Flux(options) {
                 ...refEcho(body),
                 ...exchangeEcho(body),
                 ...(body.exchange_started === true ? { exchangeStarted: true } : {}),
-                raw: body,
+                network: networkOf(raw, tron),
+                raw,
             };
         },
         /**
@@ -715,7 +834,8 @@ export function createP2Flux(options) {
          * `createP2Flux({ merchantToken })`. Valid 30 days; it moves no money and opens no data.
          */
         async createMerchantToken(input) {
-            const body = await postOrThrow('/v1/merchant-token', { wallet: input.wallet, signature: input.signature, issued_at: input.issuedAt });
+            // A `T...` wallet signs `tronMerchantTokenMessage` (TronLink signMessageV2); its token is good at the Tron API only.
+            const body = await api(TRON_ADDRESS.test(input.wallet)).postOrThrow('/v1/merchant-token', { wallet: input.wallet, signature: input.signature, issued_at: input.issuedAt });
             return { merchantToken: body.merchant_token, wallet: body.wallet, expiresAt: body.expires_at, raw: body };
         },
         /**
@@ -723,15 +843,17 @@ export function createP2Flux(options) {
          *
          * Read it once at start-up rather than per checkout: it changes only when the deployment does.
          */
-        async capabilities() {
+        async capabilities(options = {}) {
+            const tron = options.network === 'tron';
             // POST, not GET: the endpoint answers both, and POST is the one shape every transport a host
-            // might inject can make.
-            const body = await postOrThrow('/v1/capabilities', {});
+            // might inject can make. The Tron API answers GET only.
+            const body = tron ? await tronPostOrThrow('/v1/capabilities', undefined, 'GET') : await postOrThrow('/v1/capabilities', {});
             return {
                 chainId: body.chain_id,
                 network: body.network,
                 nativeCurrency: body.native_currency,
-                supported: Boolean(body.supported),
+                // Tron answers without `supported` (and with `token` and `operations` in its own shape: read `raw`).
+                supported: tron ? typeof body.chain_id === 'number' : Boolean(body.supported),
                 tokens: (body.tokens ?? []).map((token) => ({
                     address: token.address,
                     symbol: token.symbol,
@@ -764,22 +886,32 @@ export function createP2Flux(options) {
          * costs the API no chain reads. Verify deliberately ignores intent expiry: a settlement that
          * happened is a fact, however late you ask about it.
          */
+        /*
+         * Tron (a `p2t` intent): the transaction id is optional - without one the API looks for the payment
+         * itself (Tron's verify is also its recovery). Not paid yet is `valid: false` PAYMENT_NOT_FOUND with
+         * `status` saying where the order stands; `late` and `underpaid` wait for the merchant to accept them.
+         */
         async verifyPayment(intent, txHash, settlementReceipt) {
-            const body = await postOrThrow('/v1/payments/verify', {
-                intent,
-                tx_hash: txHash,
-                ...(settlementReceipt === undefined ? {} : { settlement_receipt: settlementReceipt }),
-            });
+            const tron = tronToken(intent);
+            const body = tron
+                ? await tronPostOrThrow('/v1/payments/verify', { intent, ...(txHash ? { tx_id: bareTx(txHash) } : {}) })
+                : await postOrThrow('/v1/payments/verify', {
+                    intent,
+                    tx_hash: txHash,
+                    ...(settlementReceipt === undefined ? {} : { settlement_receipt: settlementReceipt }),
+                });
+            const network = networkOf(body, tron);
             if (body.valid === true) {
                 return {
                     valid: true,
-                    txHash: body.tx_hash,
+                    txHash: (body.tx_hash ?? (typeof body.tx_id === 'string' ? `0x${body.tx_id}` : undefined)),
                     reference: body.reference,
                     amount: body.amount,
                     blockNumber: body.block_number,
                     blockHash: body.block_hash,
                     settlementReceipt: body.settlement_receipt,
-                    ...(body.accounting === undefined
+                    // The Tron API's accounting has its own fields (gross_units, ...): read it from `raw`.
+                    ...(body.accounting === undefined || tron
                         ? {}
                         : { accounting: paymentAccounting(body.accounting) }),
                     ...(body.gas_payment_mode === undefined
@@ -787,11 +919,27 @@ export function createP2Flux(options) {
                         : { gasPaymentMode: body.gas_payment_mode }),
                     ...(body.screening === undefined ? {} : { screening: body.screening }),
                     ...merchantRefOf(body),
+                    network,
+                    ...txIdOf(body, network),
+                    ...(typeof body.status === 'string' ? { status: body.status } : {}),
+                    ...(Array.isArray(body.tx_ids) ? { txIds: body.tx_ids } : {}),
+                    ...(typeof body.paid === 'string' ? { paid: body.paid } : {}),
+                    ...(typeof body.payer === 'string' ? { payer: body.payer } : {}),
+                    ...(typeof body.paid_at === 'number' ? { paidAt: body.paid_at } : {}),
+                    ...(typeof body.late === 'boolean' ? { late: body.late } : {}),
                     raw: body,
                 };
             }
             const code = (body.code ?? 'INTERNAL_ERROR');
-            return { valid: false, code, action: ACTIONS[code] ?? 'RETRY_LATER', ...(typeof body.reason === 'string' ? { reason: body.reason } : {}), raw: body };
+            return {
+                valid: false,
+                code,
+                action: ACTIONS[code] ?? (tron ? body.action : undefined) ?? 'RETRY_LATER',
+                ...(typeof body.reason === 'string' ? { reason: body.reason } : {}),
+                network,
+                ...(typeof body.status === 'string' ? { status: body.status } : {}),
+                raw: body,
+            };
         },
         /**
          * Create subscription terms and a signed setup token.
@@ -802,7 +950,9 @@ export function createP2Flux(options) {
          * Keep the returned `salt`: it is how you prove a returned capability came from THIS checkout.
          */
         async createSubscription(terms) {
-            const body = await postOrThrow('/v1/subscriptions', {
+            // A `T...` recipient: a subscription on Tron, renewed on Tron (no cross-network subscriptions).
+            const tron = TRON_ADDRESS.test(terms.recipient);
+            const body = await api(tron).postOrThrow('/v1/subscriptions', {
                 recipient: terms.recipient,
                 amount: terms.amount,
                 period: terms.period,
@@ -813,13 +963,17 @@ export function createP2Flux(options) {
                 ...(terms.returnUrl === undefined ? {} : { return_url: terms.returnUrl }),
                 ...(terms.contractVersion === undefined ? {} : { contract_version: terms.contractVersion }),
             });
+            /* Tron answers `setup` (not `setup_token`) and states the chain and salt only inside it. The salt is
+             * what ties a `subscription.created` event to this setup (`handleSubscriptionCreated`). */
+            const setup = (body.setup_token ?? body.setup);
+            const inside = tron ? tokenPayload(setup) : {};
             return {
-                setupToken: body.setup_token,
+                setupToken: setup,
                 expiresAt: body.expires_at,
-                chainId: body.chain_id,
+                chainId: (body.chain_id ?? inside.chain),
                 contract: body.contract,
                 amount: body.amount,
-                salt: body.salt,
+                salt: (body.salt ?? inside.salt),
                 ...(typeof body.checkout_valid_until === 'number' ? { checkoutValidUntil: body.checkout_valid_until } : {}),
                 ...(typeof body.notify_url === 'string' ? { notifyUrl: body.notify_url } : {}),
                 ...(typeof body.return_url === 'string' ? { returnUrl: body.return_url } : {}),
@@ -827,6 +981,7 @@ export function createP2Flux(options) {
                 ...v2Echo(body),
                 ...(typeof body.fee_bps === 'number' ? { feeBps: body.fee_bps } : {}),
                 ...pendingOf(body),
+                network: networkOf(body, tron),
                 raw: body,
             };
         },
@@ -848,7 +1003,8 @@ export function createP2Flux(options) {
          * answer 5xx and P2Flux sends it again.
          */
         async handleSubscriptionCreated(rawBody, signature, expect) {
-            if (!expect || typeof expect.salt !== 'string' || !/^\d{1,78}$/.test(expect.salt))
+            // Base salts are decimal, Tron salts 32 bytes of hex.
+            if (!expect || typeof expect.salt !== 'string' || !/^(\d{1,78}|0x[0-9a-fA-F]{64})$/.test(expect.salt))
                 throw new TypeError('handleSubscriptionCreated needs the salt createSubscription returned');
             if (typeof rawBody !== 'string')
                 throw new TypeError('handleSubscriptionCreated needs the raw body as a string');
@@ -873,22 +1029,30 @@ export function createP2Flux(options) {
             const no = (reason) => ({ confirmed: false, eventId, type, reason });
             if (type !== 'subscription.created')
                 return no('UNKNOWN_EVENT');
-            if (typeof data.subscription !== 'string' || typeof data.subscription_id !== 'string' || typeof data.salt !== 'string')
+            /* A Tron event carries no salt of its own: it is inside the capability (`p2ts1`), read locally first and
+             * trusted only once the Tron API accepted that capability as its own (the status call below). */
+            const tron = tronToken(data.subscription);
+            const capability = tron ? tokenPayload(data.subscription) : {};
+            const salt = tron ? capability.salt : data.salt;
+            if (typeof data.subscription !== 'string' || typeof data.subscription_id !== 'string' || typeof salt !== 'string')
                 return no('MALFORMED');
             // Read locally first: an event for somebody else's setup costs no API call.
-            if (data.salt !== expect.salt)
+            if (salt.toLowerCase() !== expect.salt.toLowerCase())
                 return no('NOT_YOUR_SETUP');
             // The reference is the API's own token: what IT says the terms are is what a charge will collect.
             let terms;
             try {
-                terms = ((await client.status(data.subscription)).raw.terms ?? {});
+                const st = await client.status(data.subscription);
+                terms = tron
+                    ? { salt: capability.salt, recipient: st.raw.recipient, amount_units: capability.amount, period: capability.period }
+                    : (st.raw.terms ?? {});
             }
             catch (err) {
                 if (err instanceof P2FluxError && err.action === 'INVALID_REQUEST')
                     return no(err.status);
                 throw err;
             }
-            if (String(terms.salt ?? '') !== expect.salt)
+            if (String(terms.salt ?? '').toLowerCase() !== expect.salt.toLowerCase())
                 return no('NOT_YOUR_SETUP');
             const same = (key, want) => want === undefined || String(terms[key] ?? '').toLowerCase() === String(want).toLowerCase();
             if (!same('recipient', expect.recipient) || !same('amount_units', expect.amountUnits) || !same('period', expect.period))
@@ -901,10 +1065,12 @@ export function createP2Flux(options) {
                 dedupeKey: id,
                 subscription: data.subscription,
                 subscriptionId: id,
-                payer: typeof data.payer === 'string' ? data.payer.toLowerCase() : '',
+                // A base58 address is case-sensitive: only a Base one is lowercased.
+                payer: typeof data.payer === 'string' ? (tron ? data.payer : data.payer.toLowerCase()) : '',
                 allowance: typeof data.allowance === 'string' ? data.allowance : 'unconfirmed',
                 allowanceReady: data.allowance_ready === true,
                 ...(typeof data.merchant_ref === 'string' ? { merchantRef: data.merchant_ref } : {}),
+                network: tron ? 'tron' : 'base',
             };
         },
         /**
@@ -1015,7 +1181,34 @@ export function createP2Flux(options) {
             return chargeAt('/v1/charges', {
                 subscription: subscriptionRef,
                 ...(options.merchantRef === undefined ? {} : { merchant_ref: options.merchantRef }),
-            });
+            }, tronToken(subscriptionRef));
+        },
+        /**
+         * Tron: the merchant's own look at a subscription its buyer registered through its setup - `pending` until
+         * the buyer paid period 0, then `active` with `subscription`, the capability `charge()` renews with. For a
+         * buyer who closed the tab before your page heard of it. Needs a merchant token for the receiving wallet
+         * (or a partner key). Base has no such call: its capability comes from the checkout or the webhook.
+         */
+        async subscriptionRegistered(input) {
+            if (input?.network !== 'tron')
+                throw new TypeError("subscriptionRegistered is a Tron call: pass network: 'tron'");
+            const body = await tronPostOrThrow('/v1/subscriptions/registered', { subscription_id: input.subscriptionId });
+            return {
+                network: 'tron',
+                subscriptionId: body.subscription_id,
+                state: body.state,
+                ...(typeof body.subscription === 'string' ? { subscription: body.subscription } : {}),
+                ...(typeof body.next_charge_at === 'number' ? { nextChargeAt: body.next_charge_at } : {}),
+                ...refEcho(body),
+                raw: body,
+            };
+        },
+        /**
+         * The Tron API itself, for what this client does not wrap: `post(path, body)` answers the body or throws
+         * P2FluxError as every other call does. Checkout internals (GasFree, push fee, energy) are not wrapped on purpose.
+         */
+        tron: {
+            post: (path, body = {}) => tronPostOrThrow(path, body),
         },
         // --- payment links -----------------------------------------------------------------------
         /**
@@ -1023,7 +1216,7 @@ export function createP2Flux(options) {
          * (e-mail, chat, QR); keep `link.manage` for yourself.
          */
         async createPaymentLink(terms) {
-            const body = await postOrThrow('/v1/links', {
+            const body = await api(TRON_ADDRESS.test(terms.recipient)).postOrThrow('/v1/links', {
                 kind: terms.kind,
                 recipient: terms.recipient,
                 amount: terms.amount,
@@ -1038,6 +1231,7 @@ export function createP2Flux(options) {
                 ...(terms.privatePayment === undefined ? {} : { private_payment: terms.privatePayment }),
                 ...(terms.merchantRef === undefined ? {} : { merchant_ref: terms.merchantRef }),
                 ...(terms.confirmation === undefined ? {} : { confirmation: terms.confirmation }),
+                ...(terms.tronRecipient === undefined ? {} : { tron_recipient: terms.tronRecipient }),
             });
             return {
                 ...linkTerms(body),
@@ -1067,7 +1261,7 @@ export function createP2Flux(options) {
         },
         /** What a link has collected. With `{ manage }`: who paid, every payment, every subscriber. */
         async paymentLinkStatus(token) {
-            const body = await postOrThrow('/v1/links/status', token);
+            const body = await api(tronToken(token.link ?? token.manage)).postOrThrow('/v1/links/status', token);
             return {
                 ...linkTerms(body),
                 state: body.state,
@@ -1099,15 +1293,39 @@ export function createP2Flux(options) {
         },
         /** "Collect now" for one subscriber of your subscription link. Same answers as `charge()`. */
         async collectPaymentLink(manage, subscriptionId) {
-            return chargeAt('/v1/links/collect', { manage, subscription_id: subscriptionId });
+            return chargeAt('/v1/links/collect', { manage, subscription_id: subscriptionId }, tronToken(manage));
         },
         /** Stop collecting one subscriber (reversible with `collectPaymentLink`). Only the buyer can revoke on chain. */
         async stopPaymentLink(manage, subscriptionId) {
-            const body = await postOrThrow('/v1/links/stop', { manage, subscription_id: subscriptionId });
+            const body = await api(tronToken(manage)).postOrThrow('/v1/links/stop', { manage, subscription_id: subscriptionId });
             return { subscriptionId: body.subscription_id, state: body.state };
         },
         /** Current state, read straight from the chain. Use it to reconcile after downtime. */
         async status(subscriptionRef) {
+            if (tronToken(subscriptionRef)) {
+                // Tron states periods as numbers (current_period, last_charged_period, next_charge_at unix seconds).
+                const body = await tronPostOrThrow('/v1/subscriptions/status', { subscription: subscriptionRef });
+                const current = typeof body.current_period === 'number' ? body.current_period : -1;
+                const last = typeof body.last_charged_period === 'number' ? body.last_charged_period : -1;
+                return {
+                    active: body.revoked !== true && body.ended !== true,
+                    revoked: body.revoked === true,
+                    expired: body.ended === true,
+                    due: body.due === true,
+                    chargedThisPeriod: current >= 0 && last >= current,
+                    subscriptionId: body.subscription_id,
+                    periodIndex: current >= 0 ? current : null,
+                    periodStart: null,
+                    periodEnd: null,
+                    nextPeriodAt: typeof body.next_charge_at === 'number' ? new Date(body.next_charge_at * 1000).toISOString() : null,
+                    allowanceUnlimited: false,
+                    ...refEcho(body),
+                    network: 'tron',
+                    allowanceOk: body.allowance_ok === true,
+                    balanceOk: body.balance_ok === true,
+                    raw: body,
+                };
+            }
             const body = await postOrThrow('/v1/subscriptions/status', { subscription: subscriptionRef });
             return {
                 active: body.active,
@@ -1122,6 +1340,7 @@ export function createP2Flux(options) {
                 nextPeriodAt: body.next_period_at,
                 allowanceUnlimited: body.allowance_unlimited,
                 ...refEcho(body),
+                network: networkOf(body, false),
                 raw: body,
             };
         },
@@ -1144,6 +1363,13 @@ export function createP2Flux(options) {
          * polling when your own business rules say to, never on the strength of one not-found.
          */
         async recoverPayment(intent) {
+            // Tron has one call for both: verify without a transaction id searches for the payment.
+            if (tronToken(intent)) {
+                const v = await client.verifyPayment(intent);
+                if (v.valid)
+                    return { found: true, txHash: v.txHash, valid: true, action: 'SUCCESS', amount: v.amount, ...merchantRefOf(v.raw), network: v.network, ...(v.txId ? { txId: v.txId } : {}), raw: v.raw };
+                return { found: false, valid: false, status: v.code, action: v.action, network: v.network, raw: v.raw };
+            }
             const { httpStatus, body } = await post('/v1/payments/recover', { intent });
             const status = (body.code ?? body.error ?? undefined);
             /* A payment that has not settled, and one that is still confirming, are both ANSWERS. Only a
@@ -1160,6 +1386,8 @@ export function createP2Flux(options) {
                 amount: body.amount,
                 asOfBlock: body.as_of_block,
                 ...merchantRefOf(body),
+                network: networkOf(body, false),
+                ...txIdOf(body, networkOf(body, false)),
                 raw: body,
             };
         },
@@ -1307,7 +1535,11 @@ export function createP2Flux(options) {
          * reserve the order row atomically, then prepare.
          */
         async prepareRefund(original, amountUnits) {
-            const body = await postOrThrow('/v1/refunds/prepare', { ...refundBody(original), amount: amountUnits });
+            const tron = tronOriginal(original);
+            const body = tron
+                ? await tronPostOrThrow('/v1/refunds/prepare', { ...tronRefundBody(original), amount: amountUnits })
+                : await postOrThrow('/v1/refunds/prepare', { ...refundBody(original), amount: amountUnits });
+            const transfer = body.transfer;
             return {
                 refundToken: body.refund_token,
                 chainId: body.chain_id,
@@ -1319,6 +1551,12 @@ export function createP2Flux(options) {
                 refundAmount: body.refund_amount,
                 refundAmountUnits: body.refund_amount_units,
                 expiresAt: body.expires_at,
+                network: networkOf(body, tron),
+                ...(transfer && typeof transfer === 'object'
+                    ? { transfer: { from: transfer.from, contract: transfer.contract, function: transfer.function, to: transfer.to, amountUnits: transfer.amount_units } }
+                    : {}),
+                ...(typeof body.refunded_units === 'string' ? { refundedUnits: body.refunded_units } : {}),
+                ...(typeof body.checkout_url === 'string' ? { checkoutUrl: body.checkout_url } : {}),
                 raw: body,
             };
         },
@@ -1338,12 +1576,16 @@ export function createP2Flux(options) {
          * `confirming: true`, and the correct response is to poll this same hash.
          */
         async verifyRefund(original, amountUnits, refundTxHash) {
-            const { httpStatus, body } = await post('/v1/refunds/verify', {
-                ...refundBody(original),
-                refund_amount: amountUnits,
-                refund_tx_hash: refundTxHash,
-            });
-            const status = (body.status ?? body.error ?? 'INTERNAL_ERROR');
+            const tron = tronOriginal(original);
+            const { httpStatus, body } = tron
+                ? await tronRequest('/v1/refunds/verify', { ...tronRefundBody(original), refund_amount: amountUnits, refund_tx_id: bareTx(refundTxHash) })
+                : await post('/v1/refunds/verify', {
+                    ...refundBody(original),
+                    refund_amount: amountUnits,
+                    refund_tx_hash: refundTxHash,
+                });
+            // Tron answers a refund still settling as `CONFIRMING`: the same state as Base's REFUND_CONFIRMING.
+            const status = (tron && body.status === 'CONFIRMING' ? 'REFUND_CONFIRMING' : (body.status ?? body.error ?? 'INTERNAL_ERROR'));
             /* Confirming is not an error, whatever the HTTP status says. A merchant loop that had to
              * catch an exception to learn "wait a moment" is a loop that eventually refunds twice.
              *
@@ -1351,7 +1593,7 @@ export function createP2Flux(options) {
              * answered 400. The check stays keyed on the CODE rather than the status so both answers
              * behave identically and an older deployment keeps working. */
             if (httpStatus >= 400 && status !== 'REFUND_CONFIRMING') {
-                throw new P2FluxError(status, ACTIONS[status] ?? 'RETRY_LATER', body);
+                throw new P2FluxError(status, ACTIONS[status] ?? (tron ? body.action : undefined) ?? 'RETRY_LATER', body);
             }
             return {
                 refunded: status === 'REFUNDED',
@@ -1360,9 +1602,13 @@ export function createP2Flux(options) {
                 action: (body.action ?? ACTIONS[status] ?? 'RETRY_LATER'),
                 /* The verify response names these `refund_*`. Reading `tx_hash`/`amount` here - the keys the
                  * CHARGE response uses - meant both were silently undefined on every successful refund. */
-                txHash: body.refund_tx_hash,
+                txHash: (body.refund_tx_hash ?? (typeof body.refund_tx_id === 'string' ? `0x${body.refund_tx_id}` : undefined)),
                 amount: body.refund_amount,
                 ...refEcho(body),
+                network: networkOf(body, tron),
+                ...txIdOf(body, networkOf(body, tron), 'refund_tx_hash', 'refund_tx_id'),
+                ...(typeof body.refunded_units === 'string' ? { refundedUnits: body.refunded_units } : {}),
+                ...(body.refund_state === 'refunded' || body.refund_state === 'partially_refunded' ? { refundState: body.refund_state } : {}),
                 raw: body,
             };
         },
@@ -1386,7 +1632,7 @@ export function createP2Flux(options) {
          * and when the next try is due. Kept 7 days; no bodies, no URLs.
          */
         async webhookDeliveries(token) {
-            const body = await postOrThrow('/v1/webhooks/deliveries', token);
+            const body = await api(tronToken(token.intent ?? token.manage)).postOrThrow('/v1/webhooks/deliveries', token);
             return {
                 events: (body.events ?? []).map((e) => ({
                     id: e.id,
@@ -1408,7 +1654,7 @@ export function createP2Flux(options) {
          * sends it at once instead of at its next scheduled try. At most 3 times per event per hour.
          */
         async redeliverWebhook(token, eventId) {
-            return postOrThrow('/v1/webhooks/redeliver', { ...token, event_id: eventId });
+            return api(tronToken(token.intent ?? token.manage)).postOrThrow('/v1/webhooks/redeliver', { ...token, event_id: eventId });
         },
         /**
          * Calldata that removes the token allowance entirely - stops every P2Flux subscription.
@@ -1500,12 +1746,14 @@ export function createP2Flux(options) {
                 }
             };
             if (type === 'payment.paid') {
-                if (typeof data.intent !== 'string' || typeof data.tx_hash !== 'string')
+                // A Tron payment names its transaction `tx_id`.
+                const tx = data.tx_hash ?? data.tx_id;
+                if (typeof data.intent !== 'string' || typeof tx !== 'string')
                     return no('MALFORMED');
                 // Read (not trusted) locally: an intent for another order is refused without spending an API call.
                 if (!ours(data.reference) || !ours(intentReference(data.intent)))
                     return no('NOT_YOUR_ORDER');
-                const verdict = await asked(() => client.verifyPayment(data.intent, data.tx_hash));
+                const verdict = await asked(() => client.verifyPayment(data.intent, tx));
                 if ('confirmed' in verdict)
                     return verdict;
                 if (!verdict.valid) {

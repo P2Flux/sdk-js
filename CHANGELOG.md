@@ -1,5 +1,39 @@
 # Changelog
 
+## Unreleased (0.17.0 planned)
+
+### Added
+
+- **USDT on Tron, through the same client.** Calls go to the Tron API (`<apiUrl>/tron` on P2Flux's hosts, or the
+  new `tronApiUrl` option) when the recipient is a `T...` address or the token is Tron's (`p2t...` intents,
+  setups, subscriptions and refunds; `p2l1`/`p2lm1` links by their chain id). Everything else goes to the Base
+  API exactly as before. Without a known Tron API a Tron call fails with `TRON_NOT_CONFIGURED`
+  (action `CONTACT_SUPPORT`; `charge()` returns it as a result).
+- Routed: `createPayment`, `resolvePayment`, `verifyPayment` (Tron: the transaction id is optional; `tx_id`
+  without 0x), `recoverPayment` (Tron: verify without an id), `createSubscription` (Tron `setup` read into
+  `setupToken`, the salt read from it), `handleSubscriptionCreated`, `charge`, `status`, `createPaymentLink`,
+  `paymentLinkStatus`, `collectPaymentLink`, `stopPaymentLink`, `prepareRefund` / `verifyRefund` (new
+  `{ intent, txId }` and `{ manage, txId }` originals; Tron `CONFIRMING` reads as `REFUND_CONFIRMING`),
+  `webhookDeliveries`, `redeliverWebhook`, `createMerchantToken` (a `T...` wallet), `capabilities({ network })`,
+  `handleNotification` (Tron `payment.paid` with `tx_id`).
+- Dual merchants: `tronRecipient` on `createPayment` and `createPaymentLink` (sent as `tron_recipient` to the
+  Base API).
+- New: `subscriptionRegistered({ subscriptionId, network: 'tron' })`, the low-level `p2flux.tron.post(path,
+  body)`, `normalizeWebhookEvent(event)`, `tronMerchantTokenMessage(...)`, type `Network`.
+- New fields (all optional): `network` and `txId` on payments, verify/recover, charges, subscription setups and
+  status, refunds and links; Tron extras where the API gives them (`status`, `txIds`, `paid`, `payer`, `paidAt`,
+  `late` on verify; `net`, `fee`, `fixedFee`, `gasReimbursement`, `periodStart`, `periodEnd` on charges;
+  `allowanceOk`, `balanceOk` on status; `transfer`, `refundedUnits`, `checkoutUrl` on a refund preparation;
+  `refundedUnits`, `refundState` on a refund verification; `tronRecipient` on payments and links). On Tron answers
+  `txHash` holds `0x` + the Tron id, so code reading it keeps working.
+- Codes: `NETWORK_FEE_HIGH`, `TOKEN_FEE_ENABLED` (`RETRY_LATER`), `NETWORK_FEE_ABOVE_SIGNED_MAX`,
+  `PAYER_PERMISSIONS_CHANGED`, `PAYER_PERMISSIONS_UNSUPPORTED` (`CUSTOMER_ACTION_REQUIRED`),
+  `REFUND_PAYER_UNSUPPORTED`, `REFUND_RECORDED_ELSEWHERE` (`INVALID_REQUEST`), `EXCHANGE_NOT_SELLER` (type only),
+  `TRON_NOT_CONFIGURED` and the action `CONTACT_SUPPORT`. A Tron code this SDK does not know keeps the Tron API's action.
+
+Base callers: nothing changes. The only Base-visible differences are the new optional fields, and that
+`handleSubscriptionCreated` now accepts a hex salt (Tron's) where it threw a TypeError before.
+
 ## 0.16.0 - 2026-11-27
 
 ### Added

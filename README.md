@@ -329,6 +329,84 @@ const forYou = p2flux.checkoutLink('links', link.manage) // private: who paid, e
 An invoice link can be paid once - the contract itself refuses a second payment. Subscription links
 are collected by P2Flux every period. See [Payment links](docs/payment-links.md).
 
+## USDT on Tron
+
+The same client takes USDT on Tron. Tron has its own API (`https://api.p2flux.com/tron`, test
+`https://api-test.p2flux.com/tron`); the client picks it for you from the address or token you pass, so
+there is no second client and no new required option. With an `apiUrl` of your own, set `tronApiUrl` too
+(otherwise Tron calls fail with `TRON_NOT_CONFIGURED`).
+
+```ts
+const p2flux = createP2Flux({ apiUrl: 'https://api.p2flux.com', tronApiUrl: 'https://api.p2flux.com/tron' }) // tronApiUrl: this is its default
+```
+
+**Three merchant setups.**
+
+- **Base only** - nothing changes. A `0x` recipient goes to the Base API exactly as before.
+- **Tron only** - pass your `T...` address as `recipient`. No Base wallet is needed.
+- **Both** - pass your `0x` address as `recipient` and your Tron address as `tronRecipient`. The buyer picks
+  the network in the hosted checkout. It is one order, paid once: `verifyPayment` names the network that
+  received it (`network: 'tron'` with a Tron `txId`).
+
+```ts
+const tronOnly = await p2flux.createPayment({ recipient: 'TLa2f6VPqDgRE67v1736s7bJ8Ray5wYjU7', amount: '25.00', merchantRef: 'INV-1042' })
+const both = await p2flux.createPayment({ recipient: '0x1111111111111111111111111111111111111111', amount: '25.00', tronRecipient: 'TLa2f6VPqDgRE67v1736s7bJ8Ray5wYjU7' })
+// Send the buyer to tronOnly.checkoutUrl (or p2flux.checkoutLink('pay', tronOnly.intent)).
+
+const v = await p2flux.verifyPayment(tronOnly.intent) // Tron: the transaction id is optional
+if (v.valid) fulfil(v.network, v.txId)               // v.status 'paid' | 'overpaid'
+else if (v.code === 'PAYMENT_NOT_FOUND') wait(v.status) // 'waiting', 'underpaid', 'late', 'possible', ...
+```
+
+Every result now carries `network` (`'base'` or `'tron'`) and `txId`: the network's own transaction id (Tron
+without `0x`). The old `txHash` stays and holds `0x` + the Tron id on Tron answers, so code that reads it keeps
+working. `raw` is always the untouched API body. The Base-only options (`gasPaymentMode`, `contractVersion`,
+`privatePayment`, `exchange`, `confirmation`) are refused by the Tron API.
+
+**Subscriptions are per network.** A `T...` recipient creates a Tron subscription; its capability (`p2ts1...`)
+is charged, read and refunded on Tron. There is no cross-network subscription: a buyer who wants to move
+networks subscribes again.
+
+```ts
+const setup = await p2flux.createSubscription({ recipient: 'TLa2f6VPqDgRE67v1736s7bJ8Ray5wYjU7', amount: '10.00', period: 2_592_000, notifyUrl: 'https://shop.example/p2flux' })
+// setup.setupToken and setup.salt as on Base; the buyer pays period 0 when they sign.
+const reg = await p2flux.subscriptionRegistered({ subscriptionId: '0x...', network: 'tron' }) // merchant token needed
+const charged = await p2flux.charge(reg.subscription!) // net, fee, gasReimbursement, periodStart, periodEnd
+const now = await p2flux.status(reg.subscription!)     // allowanceOk, balanceOk
+```
+
+The capability reaches you in the `subscription.created` webhook (`handleSubscriptionCreated` checks it
+against the setup's salt, as on Base) or from `subscriptionRegistered` (a merchant token for the receiving
+wallet). Tron renewals can answer `NETWORK_FEE_HIGH` (the energy costs more than this renewal may right now:
+retry later in the same period) - see [Errors](docs/errors.md).
+
+**Payment links** work the same: a `T...` recipient makes a Tron link, `tronRecipient` a Base link that also
+takes USDT. `paymentLinkStatus`, `collectPaymentLink` and `stopPaymentLink` follow the link's own network.
+
+**Refunds** go back on the network that was paid. On Tron the merchant's wallet sends the USDT itself:
+`prepareRefund` returns the exact `transfer` to sign (it needs a merchant token for the receiving wallet), then
+`verifyRefund` checks it. `confirming: true` means wait and ask again about the same transaction.
+
+```ts
+const refund = await p2flux.prepareRefund({ intent: tronOnly.intent, txId: 'ab'.repeat(32) }, '25000000')
+// Send refund.transfer from your Tron wallet, then:
+const done = await p2flux.verifyRefund({ intent: tronOnly.intent, txId: 'ab'.repeat(32) }, '25000000', 'cd'.repeat(32))
+```
+
+A payment through a Tron link is refunded with `{ manage, txId }` instead of the intent.
+
+**Webhooks** from both APIs are signed with the same key, so `verifyWebhook` and `handleNotification` work
+unchanged. Tron events carry `network: 'tron'` and `tx_id`; `normalizeWebhookEvent(event)` gives one shape for
+both (`type`, `network`, `txId` and the event's data). A Tron merchant token is made with
+`tronMerchantTokenMessage(chainId, wallet, issuedAt, tronApiUrl)`, signed with TronLink `signMessageV2`, and
+`createMerchantToken({ wallet: 'T...', ... })`. `capabilities({ network: 'tron' })` describes the Tron API.
+
+```ts
+import { normalizeWebhookEvent, tronMerchantTokenMessage } from '@p2flux/sdk'
+```
+
+For anything not wrapped, `p2flux.tron.post(path, body)` calls the Tron API with the same error handling.
+
 ## Charge AI agents (x402 paywall)
 
 AI agents pay for an API route or a page in USDC, per request, with the open x402 standard. You add
