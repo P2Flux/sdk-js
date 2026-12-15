@@ -1044,7 +1044,10 @@ export function createP2Flux(options) {
                     raw: body,
                 };
             }
-            const code = (body.code ?? 'INTERNAL_ERROR');
+            /* Base's shape for a payment that arrived and is settling (about a minute on Tron): PAYMENT_CONFIRMING / WAIT,
+             * never "not found" - a cron must not give up on it. Tron's own word ('confirming') stays in `status`. */
+            const settling = tron && body.status === 'confirming';
+            const code = (settling ? 'PAYMENT_CONFIRMING' : (body.code ?? 'INTERNAL_ERROR'));
             return {
                 valid: false,
                 code,
@@ -1336,11 +1339,12 @@ export function createP2Flux(options) {
          */
         async charge(subscriptionRef, options = {}) {
             const tron = tronToken(subscriptionRef);
-            // Never throws, so a Tron charge with a Base-only option comes back as an INVALID_REQUEST result.
+            /* Tron: `merchantRef` is not sent - the Tron charge takes the capability only (core e209537 /v1/charges). It is
+             * your own label for this renewal: keep it on your side; the renewal itself goes ahead. */
             return chargeAt('/v1/charges', {
                 subscription: subscriptionRef,
-                ...(options.merchantRef === undefined ? {} : { merchant_ref: options.merchantRef }),
-            }, tron, tron ? baseOnly({ merchantRef: options.merchantRef }) : null);
+                ...(options.merchantRef === undefined || tron ? {} : { merchant_ref: options.merchantRef }),
+            }, tron);
         },
         /**
          * Tron: the merchant's own look at a subscription its buyer registered through its setup - `pending` until
@@ -1367,7 +1371,12 @@ export function createP2Flux(options) {
          * P2FluxError as every other call does. Checkout internals (GasFree, push fee, energy) are not wrapped on purpose.
          */
         tron: {
-            post: (path, body = {}) => tronPostOrThrow(path, body),
+            post: (path, body = {}) => {
+                // A path only: no host, no `..`, no `//` - the merchant token and partner key go wherever the URL points.
+                if (!/^\/v1(\/[a-z0-9_-]+)+$/.test(path))
+                    throw new TypeError("tron.post needs an API path such as '/v1/subscriptions/finalize'");
+                return tronPostOrThrow(path, body);
+            },
         },
         // --- payment links -----------------------------------------------------------------------
         /**
@@ -1538,7 +1547,8 @@ export function createP2Flux(options) {
                 const v = await client.verifyPayment(intent, '');
                 if (v.valid)
                     return { found: true, txHash: v.txHash, valid: true, action: 'SUCCESS', amount: v.amount, ...merchantRefOf(v.raw), network: v.network, ...(v.txId ? { txId: v.txId } : {}), raw: v.raw };
-                return { found: false, valid: false, status: v.code, action: v.action, network: v.network, ...(v.status ? { orderStatus: v.status } : {}), raw: v.raw };
+                // Settling is found, as Base answers it (PAYMENT_CONFIRMING: ask again); Tron names no transaction yet then.
+                return { found: v.code === 'PAYMENT_CONFIRMING', valid: false, status: v.code, action: v.action, network: v.network, ...(v.status ? { orderStatus: v.status } : {}), raw: v.raw };
             }
             const { httpStatus, body } = await post('/v1/payments/recover', { intent });
             const status = (body.code ?? body.error ?? undefined);
@@ -1935,9 +1945,51 @@ export function createP2Flux(options) {
                     throw err;
                 }
             };
+            /*
+             * `payment.paid` for a payment link's payment on the link's OTHER network: a Base link with `tronRecipient` paid
+             * on Tron, or a Tron link with a Base wallet paid on Base. These events name no intent (core b03749d
+             * services/webhooks.ts, e209537 apps/api-tron/src/webhooks.ts), so there is nothing to verify the transaction
+             * against. An invoice (`once`) is confirmed from the link's manage view instead: both APIs show there only its one
+             * decided payment, final on either network. A reusable link's view lists the other network's payments without
+             * saying whether they are final, so that is not proof: NEEDS_LINK_STATUS.
+             */
+            const linkLeg = async (tx) => {
+                const reference = lower(data.reference);
+                if (!expect.linkId || lower(data.link_id) !== lower(expect.linkId) || !/^0x[0-9a-f]{64}$/.test(reference))
+                    return no('NOT_YOUR_ORDER');
+                const needs = (why) => no('NEEDS_LINK_STATUS', { detail: `${why} Answer 2xx and reconcile with paymentLinkStatus({ manage }); this event names no intent to verify.` });
+                if (!expect.manage)
+                    return needs("A payment on the link's other network: pass the link's manage token as expect.manage.");
+                const status = await asked(() => client.paymentLinkStatus({ manage: expect.manage }));
+                if ('confirmed' in status)
+                    return status;
+                if (lower(status.id) !== lower(expect.linkId))
+                    return no('NOT_YOUR_ORDER');
+                const eventNetwork = data.network === 'tron' ? 'tron' : 'base';
+                if (eventNetwork === status.network || status.kind !== 'once')
+                    return needs('Only an invoice link paid on its other network can be confirmed from the link view.');
+                // Announced only once decided: not paid in the view yet is a moment's lag - thrown, so it comes again.
+                if (status.paid !== true || !status.payment)
+                    throw new P2FluxError('PAYMENT_NOT_FOUND', 'RETRY_LATER', status.raw);
+                const hash = (id) => (typeof id === 'string' ? `0x${bareTx(id).toLowerCase()}` : '');
+                const payment = status.payment;
+                if (hash(payment.txHash) !== hash(tx) || lower(payment.reference) !== reference)
+                    return no('NOT_YOUR_ORDER');
+                return {
+                    confirmed: true,
+                    eventId,
+                    type,
+                    dedupeKey: `${reference}:${hash(tx)}`,
+                    linkPayment: { ...payment, network: eventNetwork },
+                    ...(status.merchantRef ? { merchantRef: status.merchantRef } : {}),
+                    ...(status.merchantRefVerified !== undefined ? { merchantRefVerified: status.merchantRefVerified } : {}),
+                };
+            };
             if (type === 'payment.paid') {
                 // A Tron payment names its transaction `tx_id`.
                 const tx = data.tx_hash ?? data.tx_id;
+                if (typeof data.intent !== 'string' && typeof tx === 'string' && typeof data.link_id === 'string')
+                    return linkLeg(tx);
                 if (typeof data.intent !== 'string' || typeof tx !== 'string')
                     return no('MALFORMED');
                 /* A Tron link's payment has a random reference: the link id is inside its intent (`link`). Read here (not
@@ -1972,7 +2024,11 @@ export function createP2Flux(options) {
                     ...(verdict.referenceSalt ? { referenceSalt: verdict.referenceSalt } : {}),
                 };
             }
-            if (type === 'subscription.charged' || type === 'subscription.updated') {
+            if (type === 'subscription.charged' || type === 'subscription.updated' || type === 'subscription.held') {
+                /* Only payment links' subscription events are answered here. A direct Tron subscription also announces
+                 * period 0 as `subscription.charged` (no link_id): nothing to confirm - use status() / charge(). */
+                if (typeof data.link_id !== 'string')
+                    return no('UNKNOWN_EVENT');
                 if (!expect.manage || !expect.linkId)
                     throw new TypeError('subscription events need expect.linkId and expect.manage (the link\'s manage token)');
                 if (lower(data.link_id) !== lower(expect.linkId))
@@ -1990,6 +2046,10 @@ export function createP2Flux(options) {
                     return no('NOT_FOUND');
                 if (type === 'subscription.updated')
                     return { confirmed: true, eventId, type, subscriber };
+                /* Tron: this period's renewal is on hold (`reason` NETWORK_FEE_HIGH, ...), nothing was sent. The subscriber is
+                 * the API's; the reason is the event's own word, a hint to show, never a reason to stop billing. */
+                if (type === 'subscription.held')
+                    return { confirmed: true, eventId, type, subscriber, ...(typeof data.reason === 'string' ? { heldReason: data.reason } : {}) };
                 /* Only the subscriber's latest collected period: an older one (or one skipped and never paid) is
                  * not something to grant now - a newer charge event covers the subscription. */
                 if (period !== subscriber.lastPeriod)

@@ -21,7 +21,7 @@
   Base API).
 - Base-only options on a Tron call (`gasPaymentMode`, `contractVersion`, `privatePayment`, `exchange`,
   `exchangeToleranceBps`, `confirmation`, `tronRecipient` with a `T...` recipient, `allowance`, subscription
-  `returnUrl`, `sponsored`, `settlementReceipt`, a charge's `merchantRef`, a Tron capability as a refund original)
+  `returnUrl`, `sponsored`, `settlementReceipt`, a Tron capability as a refund original)
   are refused locally: `INVALID_REQUEST`, `raw.reason` `BASE_ONLY_OPTION`, `raw.options`; `charge()` returns it.
 - Tron `status` fills `periodStart` / `periodEnd` (from the API's `next_charge_at`, `period` and periods);
   `capabilities({ network: 'tron' })` maps its token into `tokens` (Tron does not name the contract: `address` '').
@@ -50,6 +50,19 @@
   says where the order stands in `orderStatus`. A Tron setup's `contract` is the recurring contract (from Tron
   capabilities, asked once per client).
 - `verifyPayment` on Base adds the `0x` to a 64-hex transaction hash given without it.
+
+- Same behaviour as the PHP SDK (its review 1):
+  - A Tron payment still settling is `PAYMENT_CONFIRMING` / `WAIT` from `verifyPayment`, and `recoverPayment`
+    reports it `found: true`, as Base does.
+  - `handleNotification` answers `payment.paid` for a link paid on its other network (no `intent` in the event).
+    An invoice link is confirmed from its manage view (tx + reference; `linkPayment`). Otherwise it answers
+    `NEEDS_LINK_STATUS` with a `detail`: not confirmed, no throw.
+  - `subscription.held` is answered like `.updated`, plus `heldReason`.
+  - A direct Tron `subscription.charged` (no `link_id`) is `UNKNOWN_EVENT`, never a TypeError. A link
+    subscription event without `link_id` is now `UNKNOWN_EVENT` too (it was `NOT_YOUR_ORDER`).
+  - `charge()` on Tron no longer refuses `merchantRef`. It is not sent (the Tron charge takes the capability
+    only), and the charge goes ahead.
+  - `tron.post` takes an API path only (`/v1/...`) and throws a TypeError for anything else.
 
 ### Upgrade notes (Base merchants)
 

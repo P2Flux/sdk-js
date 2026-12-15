@@ -339,10 +339,12 @@ test('Base-only options on a Tron call are refused locally, naming them, before 
   await assert.rejects(client.resolvePayment(tok('p2t2'), { sponsored: true }), refused(['sponsored']))
   await assert.rejects(client.verifyPayment(tok('p2t2'), TXID, 'receipt'), refused(['settlementReceipt']))
   await assert.rejects(client.prepareRefund({ subscription: tok('p2ts1'), txHash: '0x' + TXID }, '1'), refused(['subscription']))
-  const c = await client.charge(tok('p2ts1'), { merchantRef: 'INV-1' })
-  assert.ok(!c.ok && c.status === 'INVALID_REQUEST' && c.action === 'INVALID_REQUEST' && !c.retryable && c.network === 'tron')
-  assert.deepEqual(c.raw.options, ['merchantRef'])
   assert.equal(calls.length, 0, 'nothing was sent')
+  // A charge's merchantRef is a label, not an option: not sent to Tron (its /v1/charges takes the capability only).
+  const cap = tok('p2ts1')
+  await client.charge(cap, { merchantRef: 'INV-1' })
+  assert.equal(calls[0]!.url, 'https://api-test.p2flux.com/tron/v1/charges')
+  assert.deepEqual(calls[0]!.body, { subscription: cap })
 })
 
 /** An answer captured from https://api-test.p2flux.com/tron on 15 Dec 2026 (test/fixtures/tron). */
@@ -503,4 +505,102 @@ test('review 1 lows: Base tx ids of dual links keep 0x, recoverPayment orderStat
   const base = api({ 'base:/v1/payments/verify': [200, { valid: true, tx_hash: '0x' + TXID }] })
   await p2flux(base.impl).verifyPayment('p2f1.x', TXID)
   assert.deepEqual(base.calls[0]!.body, { intent: 'p2f1.x', tx_hash: '0x' + TXID })
+})
+
+test('PHP parity: a settling Tron payment is PAYMENT_CONFIRMING / WAIT, and recoverPayment finds it', async () => {
+  const reference = '0x' + '11'.repeat(32)
+  const intent = tok('p2t2', { reference })
+  const { impl } = api({ 'tron:/v1/payments/verify': [200, { valid: false, code: 'PAYMENT_NOT_FOUND', status: 'confirming' }] })
+  const v = await p2flux(impl).verifyPayment(intent, '')
+  assert.ok(!v.valid && v.code === 'PAYMENT_CONFIRMING' && v.action === 'WAIT' && v.status === 'confirming')
+  const r = await p2flux(impl).recoverPayment(intent)
+  assert.ok(r.found && !r.valid && r.status === 'PAYMENT_CONFIRMING' && r.orderStatus === 'confirming')
+  const note = { id: 'e', type: 'payment.paid', data: { network: 'tron', intent, reference, tx_id: TXID } }
+  await assert.rejects(p2flux(impl).handleNotification(note, { reference }), (e: unknown) => e instanceof P2FluxError && e.status === 'PAYMENT_CONFIRMING' && e.action === 'WAIT')
+})
+
+test('PHP parity: payment.paid of a link paid on its other network (no intent) is confirmed from the invoice view', async () => {
+  // Event shapes as core sends them (b03749d services/webhooks.ts tronLegs, e209537 api-tron/src/webhooks.ts).
+  const lid = '0x' + 'c8'.repeat(16)
+  const legRef = '0x' + '44'.repeat(32)
+  const legTx = '0x' + 'ef'.repeat(32)
+  const onTron = { id: 'e3', type: 'payment.paid', data: { network: 'tron', reference: legRef, tx_hash: legTx, amount: '5.000000', received: '5.000000', block_number: '123', gas_payment_mode: 'native', link_id: lid } }
+  const onBase = { id: 'e4', type: 'payment.paid', data: { network: 'base', reference: legRef, tx_hash: legTx, amount: '5.000000', paid: '5.000000', paid_at: 9, payer: '0x' + 'aa'.repeat(20), block_number: '77', link_id: lid } }
+  const baseManage = tok('p2lm1', { c: 84532, k: 'o', i: lid })
+  const tronManage = tok('p2lm1', { c: NILE, k: 'o', i: lid })
+  // Base invoice view, its Tron payment decided (b03749d routes/links.ts: legPayment(paid, owner)).
+  const legPayment = { network: 'tron', tx_hash: legTx, block_number: '123', reference: legRef, amount_units: '5000000', timestamp: 9 }
+  const baseView = { kind: 'once', id: lid, chain_id: 84532, state: 'open', paid: true, payment: legPayment }
+
+  let a = api({ 'base:/v1/links/status': [200, baseView] })
+  let r = await p2flux(a.impl).handleNotification(onTron, { linkId: lid, manage: baseManage })
+  assert.ok(r.confirmed && r.dedupeKey === `${legRef}:${legTx}` && r.linkPayment?.network === 'tron', JSON.stringify(r))
+  assert.deepEqual(a.calls[0]!.body, { manage: baseManage })
+
+  a = api({ 'base:/v1/links/status': [200, { ...baseView, payment: { ...legPayment, tx_hash: '0x' + '01'.repeat(32) } }] })
+  assert.equal((await p2flux(a.impl).handleNotification(onTron, { linkId: lid, manage: baseManage })).reason, 'NOT_YOUR_ORDER')
+  a = api({ 'base:/v1/links/status': [200, { ...baseView, paid: false, payment: null }] })
+  await assert.rejects(p2flux(a.impl).handleNotification(onTron, { linkId: lid, manage: baseManage }), (e: unknown) => e instanceof P2FluxError && e.status === 'PAYMENT_NOT_FOUND' && e.action === 'RETRY_LATER')
+
+  // Tron invoice view, its Base payment decided (e209537 link-routes.ts view()).
+  const tronView = { network: 'tron', kind: 'once', id: lid, chain_id: NILE, state: 'open', paid: true, payment: { network: 'base', tx_id: legTx, tx_hash: legTx, reference: legRef, paid_units: '5000000', paid: '5.000000', paid_at: 9 } }
+  a = api({ 'tron:/v1/links/status': [200, tronView] })
+  r = await p2flux(a.impl).handleNotification(onBase, { linkId: lid, manage: tronManage })
+  assert.ok(r.confirmed && r.linkPayment?.network === 'base' && a.calls[0]!.url === 'https://api-test.p2flux.com/tron/v1/links/status', JSON.stringify(r))
+
+  a = api()
+  r = await p2flux(a.impl).handleNotification(onTron, { linkId: lid })
+  assert.ok(!r.confirmed && r.reason === 'NEEDS_LINK_STATUS' && r.detail!.includes('manage') && a.calls.length === 0)
+  assert.equal((await p2flux(a.impl).handleNotification(onTron, { linkId: '0x' + '00'.repeat(16), manage: baseManage })).reason, 'NOT_YOUR_ORDER')
+  assert.equal(a.calls.length, 0)
+  a = api({ 'base:/v1/links/status': [200, { kind: 'reusable', id: lid, chain_id: 84532, payments: [legPayment] }] })
+  assert.equal((await p2flux(a.impl).handleNotification(onTron, { linkId: lid, manage: baseManage })).reason, 'NEEDS_LINK_STATUS')
+  a = api({ 'base:/v1/links/status': [200, baseView] })
+  assert.equal((await p2flux(a.impl).handleNotification({ ...onTron, data: { ...onTron.data, network: 'base' } }, { linkId: lid, manage: baseManage })).reason, 'NEEDS_LINK_STATUS')
+
+  // Dual Base link status: the Tron legs as Base lists them (b03749d services/parent.ts legPayment).
+  a = api({ 'base:/v1/links/status': [200, { kind: 'reusable', id: lid, chain_id: 84532, payments: [
+    { tx_hash: '0x' + 'aa'.repeat(32), block_number: '5', reference: '0x' + '01'.repeat(32), amount_units: '1000000', timestamp: 3 },
+    legPayment,
+  ] }] })
+  const st = await p2flux(a.impl).paymentLinkStatus({ manage: baseManage })
+  assert.deepEqual(st.payments![1], { txHash: legTx, blockNumber: '123', reference: legRef, amountUnits: '5000000', timestamp: 9, network: 'tron' })
+  assert.equal(st.payments![0]!.network, undefined)
+})
+
+test('PHP parity: Tron link subscription events, subscription.held, a direct subscription.charged never throws', async () => {
+  const lid = '0x' + 'c8'.repeat(16)
+  const subId = '0x' + 'ab'.repeat(32)
+  const manage = tok('p2lm1', { c: NILE, k: 's', i: lid })
+  // Tron link status (e209537 link-routes.ts subscriber()).
+  const status = { network: 'tron', kind: 'subscription', id: lid, chain_id: NILE, state: 'open', subscribers: [{ subscription_id: subId, payer: TRON, state: 'active', started_at: 1, last_period: 2, paid_count: 3, last_tx: 'ef'.repeat(32), next_attempt_at: 9 }] }
+  const { impl, calls } = api({ 'tron:/v1/links/status': [200, status] })
+  const client = p2flux(impl)
+  const ev = (type: string, period: number) => ({ id: 'e5', type, data: { network: 'tron', link_id: lid, subscription_id: subId, payer: TRON, state: 'active', paid_count: 3, period_index: period, tx_id: 'ef'.repeat(32) } })
+  const r = await client.handleNotification(ev('subscription.charged', 2), { linkId: lid, manage })
+  assert.ok(r.confirmed && r.dedupeKey === `${subId}:2` && calls[0]!.url === 'https://api-test.p2flux.com/tron/v1/links/status')
+  assert.equal((await client.handleNotification(ev('subscription.charged', 1), { linkId: lid, manage })).reason, 'NOT_CURRENT')
+  assert.equal((await client.handleNotification(ev('subscription.charged', 3), { linkId: lid, manage })).reason, 'NOT_CHARGED')
+  assert.equal((await client.handleNotification(ev('subscription.updated', 2), { linkId: lid, manage })).subscriber?.state, 'active')
+  // subscription.held (e209537 links.ts announceHold).
+  const held = { id: 'e6', type: 'subscription.held', data: { network: 'tron', link_id: lid, subscription_id: subId, payer: TRON, state: 'active', paid_count: 3, period_index: 3, reason: 'NETWORK_FEE_HIGH', network_fee_units: '900000' } }
+  const h = await client.handleNotification(held, { linkId: lid, manage })
+  assert.ok(h.confirmed && h.type === 'subscription.held' && h.heldReason === 'NETWORK_FEE_HIGH' && h.subscriber?.subscriptionId === subId)
+  // A direct Tron subscription's period 0 (e209537 subscriptions.ts: no link_id).
+  const direct = { id: 'e7', type: 'subscription.charged', data: { network: 'tron', subscription_id: subId, payer: TRON, state: 'active', paid_count: 1, period_index: 0 } }
+  for (const expect of [{ reference: '0x' + '11'.repeat(32) }, { linkId: lid, manage }]) {
+    const a = api()
+    const d = await p2flux(a.impl).handleNotification(direct, expect)
+    assert.ok(!d.confirmed && d.reason === 'UNKNOWN_EVENT' && a.calls.length === 0)
+  }
+})
+
+test('PHP parity: tron.post takes an API path only', async () => {
+  const { impl, calls } = api()
+  for (const bad of ['https://evil.example/v1/x', '//evil.example/v1/x', '/v1/../admin', '/v1//x', 'v1/x', '/v2/x', '/v1/x?y=1', '/v1/X']) {
+    assert.throws(() => p2flux(impl).tron.post(bad), TypeError, bad)
+  }
+  assert.equal(calls.length, 0)
+  await p2flux(impl).tron.post('/v1/subscriptions/finalize', {})
+  assert.equal(calls[0]!.url, 'https://api-test.p2flux.com/tron/v1/subscriptions/finalize')
 })

@@ -895,8 +895,8 @@ export type NotificationResult = {
      * `subscriber.state`.
      */
     dedupeKey?: string;
-    type: 'payment.paid' | 'subscription.charged' | 'subscription.updated' | string;
-    /** Why it is not confirmed: a verify code (e.g. TERMS_MISMATCH), NOT_YOUR_ORDER, NOT_FOUND, NOT_CURRENT, NOT_CHARGED, MALFORMED, UNKNOWN_EVENT. */
+    type: 'payment.paid' | 'subscription.charged' | 'subscription.updated' | 'subscription.held' | string;
+    /** Why it is not confirmed: a verify code (e.g. TERMS_MISMATCH), NOT_YOUR_ORDER, NOT_FOUND, NOT_CURRENT, NOT_CHARGED, NEEDS_LINK_STATUS, MALFORMED, UNKNOWN_EVENT. */
     reason?: string;
     /** payment.paid: the API's own verdict. */
     payment?: PaymentVerification;
@@ -907,6 +907,12 @@ export type NotificationResult = {
     referenceSalt?: string;
     /** subscription.*: the subscriber as the manage view shows it now. */
     subscriber?: PaymentLinkSubscriber;
+    /** payment.paid of a link paid on its other network (no intent in the event): the payment as the link's manage view shows it. */
+    linkPayment?: PaymentLinkPayment;
+    /** subscription.held (Tron): why this period's renewal waits, e.g. NETWORK_FEE_HIGH. Informational: keep billing. */
+    heldReason?: string;
+    /** NEEDS_LINK_STATUS: what to do instead. */
+    detail?: string;
 };
 /** One webhook event's delivery record (`webhookDeliveries`). */
 export type WebhookDelivery = {

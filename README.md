@@ -371,8 +371,8 @@ await tron.prepareRefund({ intent: tronOnly.intent, txHash: 'ab'.repeat(32) }, '
 Every result now carries `network` (`'base'` or `'tron'`) and `txId`: the network's own transaction id (Tron
 without `0x`). The old `txHash` stays and holds `0x` + the Tron id on Tron answers, so code that reads it keeps
 working. `raw` is always the untouched API body. Base-only options (`gasPaymentMode`, `contractVersion`,
-`privatePayment`, `exchange`, `confirmation`, a subscription's `allowance` and `returnUrl`, a charge's
-`merchantRef`) are refused on Tron before any request: `INVALID_REQUEST` with `raw.reason` `BASE_ONLY_OPTION`
+`privatePayment`, `exchange`, `confirmation`, a subscription's `allowance` and `returnUrl`) are refused on Tron
+before any request: `INVALID_REQUEST` with `raw.reason` `BASE_ONLY_OPTION`
 and the options named in `raw.options`. A Base-only call given a Tron token or address (`finalizeSubscription`,
 `subscribePaymentLink`, `recoverCharge`, `createAllowanceRestoreSession`, `resolveAllowanceRestore`,
 `submitAllowanceRestore`, `createCancellationSession`, `sponsorPayment`) is refused the same way with
@@ -387,7 +387,7 @@ networks subscribes again.
 const setup = await p2flux.createSubscription({ recipient: 'TLa2f6VPqDgRE67v1736s7bJ8Ray5wYjU7', amount: '10.00', period: 2_592_000, notifyUrl: 'https://shop.example/p2flux' })
 // setup.setupToken and setup.salt as on Base; the buyer pays period 0 when they sign.
 const reg = await p2flux.subscriptionRegistered({ subscriptionId: '0x...', network: 'tron' }) // merchant token needed
-const charged = await p2flux.charge(reg.subscription!) // net, fee, gasReimbursement, periodStart, periodEnd
+const charged = await p2flux.charge(reg.subscription!) // no merchantRef on Tron (not sent); net, fee, gasReimbursement, periodStart, periodEnd
 const now = await p2flux.status(reg.subscription!)     // allowanceOk, balanceOk
 const cancel = await p2flux.prepareSubscriptionCancellation(reg.subscription!) // the buyer's revoke call (to, data)
 ```
@@ -419,11 +419,21 @@ A payment through a Tron link is refunded with `{ manage, txHash }` instead of t
 Tron id with or without `0x`. A dual (Base) order that the buyer paid on Tron cannot be refunded through the API
 yet: that is coming, pending a backend change. Until then, send it from your Tron wallet yourself.
 
-**Webhooks** from both APIs are signed with the same key, so `verifyWebhook` and `handleNotification` work
-unchanged. Tron events carry `network: 'tron'` and `tx_id`; `normalizeWebhookEvent(event)` gives one shape for
-both (`type`, `network`, `txId`, `eventId`, `createdAt` and the event's data). With `expect.linkId`,
-`handleNotification` matches a Tron link payment by the link id inside its intent (Tron link payments have a
-random reference), trusted once the Tron API has verified that intent. A Tron merchant token is made with
+**Webhooks** from both APIs are signed with the same key, so `verifyWebhook` needs no change. Tron events carry
+`network: 'tron'` and `tx_id`; `normalizeWebhookEvent(event)` gives one shape for both (`type`, `network`, `txId`,
+`eventId`, `createdAt` and the event's data). Which handler answers what:
+
+| Event | Answered by |
+|---|---|
+| `payment.paid` for an intent (Tron or Base) | `handleNotification(event, { reference })`, verified by the transaction |
+| `payment.paid` for a Tron link | `handleNotification(event, { linkId })`: the link id inside the intent, trusted after the Tron verify |
+| `payment.paid` for a link paid on its OTHER network (no `intent` in the event) | `handleNotification(event, { linkId, manage })`: an invoice is confirmed from its manage view (`linkPayment`); anything else answers `NEEDS_LINK_STATUS` (answer 2xx, reconcile with `paymentLinkStatus()`) |
+| `subscription.created` | `handleSubscriptionCreated()` |
+| `subscription.charged` / `.updated` / `.held` of a link | `handleNotification(event, { linkId, manage })` (`.held`: `heldReason`, e.g. `NETWORK_FEE_HIGH`) |
+| `subscription.charged` of a direct Tron subscription (period 0, no `link_id`) | `UNKNOWN_EVENT`: answer 2xx; use `status()` |
+
+A Tron payment still settling (about a minute) reads as on Base: `verifyPayment` gives `PAYMENT_CONFIRMING` /
+`WAIT` (Tron's `status` 'confirming' kept) and `recoverPayment` gives `found: true`. A Tron merchant token is made with
 `tronMerchantTokenMessage(chainId, wallet, issuedAt, tronApiUrl)`, signed with TronLink `signMessageV2`, and
 `createMerchantToken({ wallet: 'T...', ... })`. `capabilities({ network: 'tron' })` describes the Tron API.
 
@@ -431,7 +441,8 @@ random reference), trusted once the Tron API has verified that intent. A Tron me
 import { normalizeWebhookEvent, tronMerchantTokenMessage } from '@p2flux/sdk'
 ```
 
-For anything not wrapped, `p2flux.tron.post(path, body)` calls the Tron API with the same error handling.
+For anything not wrapped, `p2flux.tron.post(path, body)` calls the Tron API with the same error handling (`path`
+is an API path such as `/v1/subscriptions/finalize`, never a URL).
 
 ## Charge AI agents (x402 paywall)
 
