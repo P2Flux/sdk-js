@@ -105,6 +105,9 @@ const result = await p2flux.handleNotification(rawBody, { reference: order.p2flu
 if (result.confirmed) markOrderPaid(order, result.dedupeKey!)  // idempotent on dedupeKey, never on the event id
 ```
 
+A one-time order counts once per `reference`: if it is already marked paid, a further confirmed payment of the
+same `reference` is never a second sale (check `verifyPayment(...).duplicates` and refund it).
+
 `handleNotification` asks the API again (`verifyPayment`, or the link's manage view for
 subscriptions with `{ linkId, manage }`) and checks the answer is for YOUR order. If the create
 response has no `notifyUrl`, the payment is not watched (the service is at capacity): keep polling as
@@ -453,6 +456,9 @@ confirmed; never the capability); `redeliverSubscriptionCreated(setup)` sends th
 again (merchant token). If a buyer still pays a lapsed registration, that second subscription is named
 `duplicateOf` the first: `handleSubscriptionCreated` answers it `confirmed: false`, reason `DUPLICATE_SETUP_USE`
 (no capability), and `charge()` refuses it (`STOP_SUBSCRIPTION`). Refund its first payment; never activate it.
+For that manual refund read `subscriptionBySetup(setup)`: the original's `firstCharge`, and the duplicate's
+`duplicates[].firstCharge` (`txId`, and `net` = what you received). Tron has no API refund for subscription
+payments (Base has `{ subscription, periodIndex }`): send it from your Tron wallet.
 
 ```ts
 const outcome = await p2flux.subscriptionBySetup(setup.setupToken)
@@ -465,13 +471,14 @@ until `watchUntil`.
 
 **Webhooks** from both APIs are signed with the same key, so `verifyWebhook` needs no change. Tron events carry
 `network: 'tron'` and `tx_id`; `normalizeWebhookEvent(event)` gives one shape for both (`type`, `network`, `txId`,
-`eventId`, `createdAt` and the event's data). Which handler answers what:
+`eventId`, `createdAt` and the event's data). It checks nothing: never fulfil from it, least of all for
+`payment.duplicate` or an event carrying `duplicate_of`. Which handler answers what:
 
 | Event | Answered by |
 |---|---|
 | `payment.paid` for an intent (Tron or Base) | `handleNotification(event, { reference })`, verified by the transaction |
 | `payment.paid` for a Tron link | `handleNotification(event, { linkId })`: the link id inside the intent, trusted after the Tron verify |
-| `payment.paid` for a link paid on its OTHER network (no `intent` in the event) | `handleNotification(event, { linkId, manage })`: an invoice is confirmed from its manage view (`linkPayment`); anything else answers `NEEDS_LINK_STATUS` (answer 2xx, reconcile with `paymentLinkStatus()`) |
+| `payment.paid` for a link paid on its OTHER network (no `intent` in the event) | `handleNotification(event, { linkId, manage })`: an invoice is confirmed from its manage view (`linkPayment`); anything else answers `NEEDS_LINK_STATUS` (answer 2xx, reconcile with `paymentLinkStatus()`). A reusable link: count a payment on its other network only when the link view lists it with the same `reference` and transaction and `final` true, once per `reference` + transaction. |
 | `payment.duplicate` (opt-in `notifyDuplicates`) | `handleNotification(event, { reference })`: never confirmed, reason `DUPLICATE_PAYMENT` - a refund due, never a sale |
 | `subscription.created` | `handleSubscriptionCreated()` (with `duplicate_of`: not confirmed, `DUPLICATE_SETUP_USE`) |
 | `subscription.charged` / `.updated` / `.held` of a link | `handleNotification(event, { linkId, manage })` (`.held`: `heldReason`, e.g. `NETWORK_FEE_HIGH`) |

@@ -683,7 +683,8 @@ export type SubscriptionCreatedResult = {
     /**
      * Tron, reason DUPLICATE_SETUP_USE: this subscription is a SECOND one of your setup (its buyer paid a lapsed
      * registration anyway) - `duplicateOf` is the first. Never activate or extend anything for it, and never charge
-     * it (the API refuses): refund its first payment by hand (`subscriptionId`, `payer`) and flag it to the admin.
+     * it (the API refuses): refund its first payment by hand (`subscriptionId`, `payer`) and flag it to the admin. The transactions and
+     * amounts: `subscriptionBySetup(setup)` - the original's `firstCharge`, the duplicate's `duplicates[].firstCharge` (`net`).
      */
     duplicateOf?: string;
 };
