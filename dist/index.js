@@ -67,6 +67,22 @@ const tronRefundBody = (original) => {
         tx_id: o.refundReference === undefined ? bareTx(o.txHash ?? '') : o.refundReference.slice('tron:'.length),
     };
 };
+/** The `duplicate` evidence block of a Tron answer or event; undefined when absent. */
+const duplicateOf = (d) => {
+    if (!d || typeof d !== 'object')
+        return undefined;
+    const x = d;
+    const opt = (v) => (typeof v === 'string' ? v : null);
+    return {
+        originalSubscriptionId: x.original_subscription_id,
+        originalTxId: opt(x.original_tx_id),
+        duplicateTxId: opt(x.duplicate_tx_id),
+        merchantReceived: opt(x.merchant_received),
+        refundTo: x.refund_to,
+        charges: 'blocked',
+        evidence: x.evidence === 'complete' ? 'complete' : 'incomplete',
+    };
+};
 /** The by-setup fields of one subscription; nothing when absent. */
 const setupSubscriptionOf = (b) => {
     const f = b.first_charge;
@@ -91,6 +107,7 @@ const setupSubscriptionOf = (b) => {
                 }
                 : {}),
         ...(typeof b.duplicate_of === 'string' ? { duplicateOf: b.duplicate_of } : {}),
+        ...(duplicateOf(b.duplicate) ? { duplicate: duplicateOf(b.duplicate) } : {}),
     };
 };
 export class P2FluxError extends Error {
@@ -1264,7 +1281,8 @@ export function createP2Flux(options) {
             /* A second subscription of one direct Tron setup (H): signed by P2Flux, so `duplicate_of` is the API's word (no status call needed). Not
              * confirmed - no capability handed over, nothing to activate - but named, so the first payment gets refunded. */
             if (typeof data.duplicate_of === 'string') {
-                return { ...no('DUPLICATE_SETUP_USE'), subscriptionId: data.subscription_id.toLowerCase(), duplicateOf: data.duplicate_of.toLowerCase(), payer: typeof data.payer === 'string' ? (tron ? data.payer : data.payer.toLowerCase()) : '', network: tron ? 'tron' : 'base' };
+                const duplicate = duplicateOf(data.duplicate);
+                return { ...no('DUPLICATE_SETUP_USE'), ...(duplicate ? { duplicate } : {}), subscriptionId: data.subscription_id.toLowerCase(), duplicateOf: data.duplicate_of.toLowerCase(), payer: typeof data.payer === 'string' ? (tron ? data.payer : data.payer.toLowerCase()) : '', network: tron ? 'tron' : 'base' };
             }
             // The reference is the API's own token: what IT says the terms are is what a charge will collect.
             let terms;
@@ -1381,6 +1399,11 @@ export function createP2Flux(options) {
          * The capability is the ONE thing your system stores per subscription - treat it like a
          * credential: encrypted at rest, never in a URL, never in a log. Everything else about the
          * subscription is reconstructed from the chain on demand.
+         *
+         * One wallet per setup (APIs from Dec 2026, setups made by createSubscription from then on): the first wallet
+         * that signs takes the setup; the same wallet again gets the same subscription (safe to retry). Another wallet
+         * gets SETUP_ALREADY_USED (action INVALID_REQUEST, `raw.reason` SETUP_USED_BY_OTHER_WALLET): make a NEW setup
+         * for it - never a second charge for an order that is already paid. Subscription links are not affected.
          */
         async finalizeSubscription(setupToken, payer, signature, 
         /* For a customer with no native currency: the quote and the two signatures from `resolve`.
@@ -1463,6 +1486,7 @@ export function createP2Flux(options) {
                 ...(typeof body.next_charge_at === 'number' ? { nextChargeAt: body.next_charge_at } : {}),
                 ...refEcho(body),
                 ...(typeof body.duplicate_of === 'string' ? { duplicateOf: body.duplicate_of } : {}),
+                ...(duplicateOf(body.duplicate) ? { duplicate: duplicateOf(body.duplicate) } : {}),
                 raw: body,
             };
         },

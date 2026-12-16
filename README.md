@@ -450,14 +450,20 @@ P2Flux cannot be stopped.
 import { refundInProgress } from '@p2flux/sdk'
 ```
 
-**A direct Tron setup makes one subscription.** Finalizing a used setup answers `SETUP_ALREADY_USED`.
+**A direct setup makes one subscription (Base and Tron).** On Base the first wallet that signs takes the setup
+(the same wallet again gets the same subscription); another wallet gets `SETUP_ALREADY_USED`, `raw.reason`
+`SETUP_USED_BY_OTHER_WALLET`: make a new setup, never a second charge for a paid order. On Tron a used setup
+answers `SETUP_ALREADY_USED` with the reasons in [Errors](docs/errors.md); a refused or failed signup on the hosted
+page releases its hold (the page's own `release: true` call: nothing for your server). On Tron only,
 `subscriptionBySetup(setup)` tells a cron what became of a setup (`subscribed` only when period 0 is paid and
 confirmed; never the capability); `redeliverSubscriptionCreated(setup)` sends the same `subscription.created`
 again (merchant token). If a buyer still pays a lapsed registration, that second subscription is named
 `duplicateOf` the first: `handleSubscriptionCreated` answers it `confirmed: false`, reason `DUPLICATE_SETUP_USE`
 (no capability), and `charge()` refuses it (`STOP_SUBSCRIPTION`). Refund its first payment; never activate it.
-For that manual refund read `subscriptionBySetup(setup)`: the original's `firstCharge`, and the duplicate's
-`duplicates[].firstCharge` (`txId`, and `net` = what you received). Tron has no API refund for subscription
+For that manual refund read its `duplicate` evidence (on the event, `subscriptionRegistered` and
+`subscriptionBySetup(setup).duplicates[]`): `originalTxId`, `duplicateTxId`, `merchantReceived` (net, what you
+received), `refundTo`; `evidence: 'incomplete'` means a null field is not known here - find the payer's period-0
+transfer in your wallet's history. Keep that record as your refund evidence. Tron has no API refund for subscription
 payments (Base has `{ subscription, periodIndex }`): send it from your Tron wallet.
 
 ```ts

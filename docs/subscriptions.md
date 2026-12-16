@@ -49,6 +49,12 @@ If you run your own checkout, `resolveSubscription(setupToken)` returns the term
 EIP-712 `typedData`, and `finalizeSubscription(setupToken, payer, signature)` exchanges the signature
 for the capability.
 
+**One wallet per setup.** A setup made by `createSubscription` gives one subscription. The first wallet that
+signs takes it; the same wallet asking again gets the same subscription (safe to retry). Another wallet gets
+`SETUP_ALREADY_USED` with `raw.reason` `SETUP_USED_BY_OTHER_WALLET`: create a new setup for that buyer, and never
+a second charge for an order that is already paid. Subscription links are not affected (each buyer gets their
+own setup), and setups made before this change finalize as before.
+
 ### The first charge and the checkout handoff
 
 After `p2flux.subscription.created`, the popup is still open, telling the buyer the seller is

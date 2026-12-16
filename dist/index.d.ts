@@ -683,10 +683,11 @@ export type SubscriptionCreatedResult = {
     /**
      * Tron, reason DUPLICATE_SETUP_USE: this subscription is a SECOND one of your setup (its buyer paid a lapsed
      * registration anyway) - `duplicateOf` is the first. Never activate or extend anything for it, and never charge
-     * it (the API refuses): refund its first payment by hand (`subscriptionId`, `payer`) and flag it to the admin. The transactions and
-     * amounts: `subscriptionBySetup(setup)` - the original's `firstCharge`, the duplicate's `duplicates[].firstCharge` (`net`).
+     * it (the API refuses): refund its first payment by hand and flag it to the admin. `duplicate` (newer APIs) names
+     * the original and duplicate transactions, `merchantReceived` and `refundTo`; also in `subscriptionBySetup(setup)`.
      */
     duplicateOf?: string;
+    duplicate?: DuplicateSubscription;
 };
 export type VerifyWebhookOptions = {
     /** kid -> base64url public key. Default: the API's own, from `capabilities()`, fetched once and cached. */
@@ -874,6 +875,24 @@ export type SetupFirstCharge = {
     fixedFee?: string;
     gasReimbursement?: string;
 };
+/**
+ * Tron: the evidence for refunding a duplicate subscription by hand (P2Flux moves nothing; charges of it are refused).
+ * `evidence: 'incomplete'`: found paid on chain only - a null field is not known here: look the payer's period-0
+ * transfer up in the merchant wallet's history.
+ */
+export type DuplicateSubscription = {
+    originalSubscriptionId: string;
+    /** The original's period-0 transaction (Tron id). */
+    originalTxId: string | null;
+    /** This duplicate's own period-0 transaction (Tron id): the payment to refund. */
+    duplicateTxId: string | null;
+    /** What the merchant actually received for it (net, after P2Flux's fee). */
+    merchantReceived: string | null;
+    /** The wallet to send the refund to (the duplicate's payer). */
+    refundTo: string;
+    charges: 'blocked';
+    evidence: 'complete' | 'incomplete';
+};
 /** One subscription a direct Tron setup made (`subscriptionBySetup`). */
 export type SetupSubscription = {
     subscriptionId: string;
@@ -885,6 +904,8 @@ export type SetupSubscription = {
     firstCharge?: SetupFirstCharge | null;
     /** A second subscription of the same setup: refund it, never activate or renew it. */
     duplicateOf?: string;
+    /** With `duplicateOf`: the original and duplicate transactions, what you received, whom to refund. */
+    duplicate?: DuplicateSubscription;
 };
 /** `subscriptionBySetup`: the outcome of a direct Tron setup. Never the capability. */
 export type SubscriptionBySetup = {
@@ -899,6 +920,7 @@ export type SubscriptionBySetup = {
     nextChargeAt?: number;
     firstCharge?: SetupFirstCharge | null;
     duplicateOf?: string;
+    duplicate?: DuplicateSubscription;
     duplicates?: SetupSubscription[];
     merchantRef?: string;
     merchantRefVerified?: boolean;
@@ -1408,6 +1430,11 @@ export declare function createP2Flux(options: P2FluxOptions): {
      * The capability is the ONE thing your system stores per subscription - treat it like a
      * credential: encrypted at rest, never in a URL, never in a log. Everything else about the
      * subscription is reconstructed from the chain on demand.
+     *
+     * One wallet per setup (APIs from Dec 2026, setups made by createSubscription from then on): the first wallet
+     * that signs takes the setup; the same wallet again gets the same subscription (safe to retry). Another wallet
+     * gets SETUP_ALREADY_USED (action INVALID_REQUEST, `raw.reason` SETUP_USED_BY_OTHER_WALLET): make a NEW setup
+     * for it - never a second charge for an order that is already paid. Subscription links are not affected.
      */
     finalizeSubscription(setupToken: string, payer: string, signature: string, sponsorship?: {
         quote: string;
@@ -1447,6 +1474,8 @@ export declare function createP2Flux(options: P2FluxOptions): {
         merchantRef?: string;
         /** A second subscription of the same setup (the first's id): never activate or renew it - `charge()` is refused (STOP_SUBSCRIPTION). */
         duplicateOf?: string;
+        /** With `duplicateOf`: the evidence for the manual refund. */
+        duplicate?: DuplicateSubscription;
         raw: Record<string, unknown>;
     }>;
     /**

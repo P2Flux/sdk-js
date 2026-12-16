@@ -148,8 +148,10 @@ buyer to subscribe again. Tron refunds: `REFUND_PAYER_UNSUPPORTED` (the payer is
 `REFUND_RECORDED_ELSEWHERE` (that refund transfer is already counted for another payment).
 `REFUND_IN_PROGRESS` (action `WAIT`, both networks): this payment has an open refund for another amount - show
 `refundInProgress(err)`, never prepare a second one. `SETUP_ALREADY_USED` (action `INVALID_REQUEST`): a direct
-Tron setup makes one subscription only; `raw.reason` `SETUP_RESERVED` (another tab is finishing it: `retry_after`),
-`FIRST_PAYMENT_SEEN`, `RESERVATION_LAPSED`, or none (used) - read it with `subscriptionBySetup()`. A Tron code this
+setup makes one subscription only. Base: `raw.reason` `SETUP_USED_BY_OTHER_WALLET` (another wallet signed it first:
+make a new setup; the same wallet is answered again, never refused). Tron: `raw.reason` `SETUP_RESERVED` (another
+tab is finishing it: `retry_after`), `FIRST_PAYMENT_SEEN`, `RESERVATION_LAPSED`, or none (used) - read it with
+`subscriptionBySetup()`. A Tron code this
 client does not know keeps the `action` the Tron API sent with it. A Base-only option on a Tron call
 (`gasPaymentMode`, `contractVersion`, `privatePayment`, `exchange`, `confirmation`, `allowance`, ...) is
 refused before any request: `INVALID_REQUEST` with `raw.reason` `BASE_ONLY_OPTION` and `raw.options`. `TRON_NOT_CONFIGURED` (action

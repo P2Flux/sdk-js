@@ -92,6 +92,14 @@
 - **The not-found window (G).** A Tron `PAYMENT_NOT_FOUND` (verify and recover) reads `window`
   (`not_started` / `open` / `closed`), `startBy`, `expiresAt`, `watchUntil`, `receivedUnits`.
 
+- **Senior round 2 (core c1f0460).** Base: one wallet per setup - `finalizeSubscription` by another wallet throws
+  `SETUP_ALREADY_USED`, `raw.reason` `SETUP_USED_BY_OTHER_WALLET` (the same wallet is answered again). Tron: the
+  `duplicate` evidence block (`DuplicateSubscription`: `originalTxId`, `duplicateTxId`, `merchantReceived`,
+  `refundTo`, `charges: 'blocked'`, `evidence`) on `handleSubscriptionCreated` (DUPLICATE_SETUP_USE),
+  `subscriptionRegistered` and `subscriptionBySetup`. The Tron reservation `release: true` is the hosted page's own
+  call: documented, not wrapped. `subscriptionBySetup` / `redeliverSubscriptionCreated` stay Tron-only (Base has
+  no such endpoints).
+
 ### Upgrade notes (Base merchants)
 
 - A `T...` recipient now creates a Tron payment, subscription or link (before: the Base API refused it). With an

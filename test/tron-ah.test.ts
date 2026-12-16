@@ -325,3 +325,33 @@ test('G: PAYMENT_NOT_FOUND names the real window - not started (start by), open/
   const r = await p2flux(b.impl).recoverPayment(tintent)
   assert.ok(!r.found && r.window === 'closed' && r.watchUntil === 20 && r.orderStatus === 'underpaid')
 })
+
+// --- senior round 2: Base H and the duplicate evidence (core c1f0460) -------------------------------------------
+
+test('Base H: another wallet on a used setup is SETUP_ALREADY_USED / SETUP_USED_BY_OTHER_WALLET, sent to Base', async () => {
+  const { impl, calls } = api({ 'base:/v1/subscriptions/finalize': [409, { error: 'SETUP_ALREADY_USED', action: 'INVALID_REQUEST', reason: 'SETUP_USED_BY_OTHER_WALLET' }] })
+  const e = await p2flux(impl).finalizeSubscription('p2setup1.x', BASE, '0x' + '11'.repeat(65)).catch((x: unknown) => x)
+  assert.ok(e instanceof P2FluxError && e.status === 'SETUP_ALREADY_USED' && e.action === 'INVALID_REQUEST' && e.raw.reason === 'SETUP_USED_BY_OTHER_WALLET', String(e))
+  assert.equal(calls[0]!.url, 'https://api-test.p2flux.com/v1/subscriptions/finalize')
+})
+
+const evidence = { original_subscription_id: FIRST, original_tx_id: TXID, duplicate_tx_id: 'cd'.repeat(32), merchant_received: '9.800000', refund_to: TRON, charges: 'blocked', evidence: 'complete' }
+const evidenceRead = { originalSubscriptionId: FIRST, originalTxId: TXID, duplicateTxId: 'cd'.repeat(32), merchantReceived: '9.800000', refundTo: TRON, charges: 'blocked', evidence: 'complete' }
+
+test('duplicate evidence: read on registered, by-setup duplicates and the created event; incomplete keeps nulls', async () => {
+  const { impl } = api({
+    'tron:/v1/subscriptions/registered': [200, { network: 'tron', subscription_id: SUB, state: 'active', duplicate_of: FIRST, duplicate: evidence }],
+    'tron:/v1/subscriptions/by-setup': [200, { network: 'tron', setup_expires_at: 1, subscribed: true, state: 'active', subscription_id: FIRST, duplicates: [{ subscription_id: SUB, state: 'active', duplicate_of: FIRST, duplicate: { ...evidence, original_tx_id: null, merchant_received: null, evidence: 'incomplete' } }] }],
+  })
+  assert.deepEqual((await p2flux(impl).subscriptionRegistered({ subscriptionId: SUB, network: 'tron' })).duplicate, evidenceRead)
+  const by = await p2flux(impl).subscriptionBySetup(setup)
+  assert.deepEqual(by.duplicates?.[0]?.duplicate, { ...evidenceRead, originalTxId: null, merchantReceived: null, evidence: 'incomplete' })
+  assert.equal(by.duplicate, undefined, 'the original has none')
+
+  const salt = '0x' + '5a'.repeat(32)
+  const cap = tok('p2ts1', { salt, amount: '10000000', period: 2592000 })
+  const body = JSON.stringify({ id: 'e3', type: 'subscription.created', data: { network: 'tron', subscription: cap, subscription_id: SUB, payer: TRON, duplicate_of: FIRST, duplicate: evidence } })
+  const r = await p2flux(api().impl).handleSubscriptionCreated(body, signed(body), { salt, keys: KEYS, now: T })
+  assert.ok(!r.confirmed && r.reason === 'DUPLICATE_SETUP_USE' && r.subscription === undefined)
+  assert.deepEqual(r.duplicate, evidenceRead)
+})

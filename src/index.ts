@@ -145,8 +145,9 @@ export type ChargeStatus =
   /* This payment already has an open refund (another amount, another tab, a page sending it): show its terms
    * (`refundInProgress(err)`), never retry blindly. Refunds are one open at a time per payment. */
   | 'REFUND_IN_PROGRESS'
-  /* Tron: a direct subscription setup makes one subscription only, even after it ended. `raw.reason` says why:
-   * none (used), SETUP_RESERVED (`retry_after`), FIRST_PAYMENT_SEEN (paid, being activated), RESERVATION_LAPSED. */
+  /* A direct (non-link) subscription setup makes one subscription only. Base: `raw.reason` SETUP_USED_BY_OTHER_WALLET
+   * (another wallet signed it first; make a new setup). Tron, also after it ended: none (used), SETUP_RESERVED
+   * (`retry_after`), FIRST_PAYMENT_SEEN (paid, being activated), RESERVATION_LAPSED. */
   | 'SETUP_ALREADY_USED'
 
 export type MerchantAction =
@@ -875,10 +876,11 @@ export type SubscriptionCreatedResult = {
   /**
    * Tron, reason DUPLICATE_SETUP_USE: this subscription is a SECOND one of your setup (its buyer paid a lapsed
    * registration anyway) - `duplicateOf` is the first. Never activate or extend anything for it, and never charge
-   * it (the API refuses): refund its first payment by hand (`subscriptionId`, `payer`) and flag it to the admin. The transactions and
-   * amounts: `subscriptionBySetup(setup)` - the original's `firstCharge`, the duplicate's `duplicates[].firstCharge` (`net`).
+   * it (the API refuses): refund its first payment by hand and flag it to the admin. `duplicate` (newer APIs) names
+   * the original and duplicate transactions, `merchantReceived` and `refundTo`; also in `subscriptionBySetup(setup)`.
    */
   duplicateOf?: string
+  duplicate?: DuplicateSubscription
 }
 
 export type VerifyWebhookOptions = {
@@ -1071,6 +1073,41 @@ export type SetupFirstCharge = {
   gasReimbursement?: string
 }
 
+/**
+ * Tron: the evidence for refunding a duplicate subscription by hand (P2Flux moves nothing; charges of it are refused).
+ * `evidence: 'incomplete'`: found paid on chain only - a null field is not known here: look the payer's period-0
+ * transfer up in the merchant wallet's history.
+ */
+export type DuplicateSubscription = {
+  originalSubscriptionId: string
+  /** The original's period-0 transaction (Tron id). */
+  originalTxId: string | null
+  /** This duplicate's own period-0 transaction (Tron id): the payment to refund. */
+  duplicateTxId: string | null
+  /** What the merchant actually received for it (net, after P2Flux's fee). */
+  merchantReceived: string | null
+  /** The wallet to send the refund to (the duplicate's payer). */
+  refundTo: string
+  charges: 'blocked'
+  evidence: 'complete' | 'incomplete'
+}
+
+/** The `duplicate` evidence block of a Tron answer or event; undefined when absent. */
+const duplicateOf = (d: unknown): DuplicateSubscription | undefined => {
+  if (!d || typeof d !== 'object') return undefined
+  const x = d as Record<string, unknown>
+  const opt = (v: unknown) => (typeof v === 'string' ? v : null)
+  return {
+    originalSubscriptionId: x.original_subscription_id as string,
+    originalTxId: opt(x.original_tx_id),
+    duplicateTxId: opt(x.duplicate_tx_id),
+    merchantReceived: opt(x.merchant_received),
+    refundTo: x.refund_to as string,
+    charges: 'blocked',
+    evidence: x.evidence === 'complete' ? 'complete' : 'incomplete',
+  }
+}
+
 /** One subscription a direct Tron setup made (`subscriptionBySetup`). */
 export type SetupSubscription = {
   subscriptionId: string
@@ -1082,6 +1119,8 @@ export type SetupSubscription = {
   firstCharge?: SetupFirstCharge | null
   /** A second subscription of the same setup: refund it, never activate or renew it. */
   duplicateOf?: string
+  /** With `duplicateOf`: the original and duplicate transactions, what you received, whom to refund. */
+  duplicate?: DuplicateSubscription
 }
 
 /** `subscriptionBySetup`: the outcome of a direct Tron setup. Never the capability. */
@@ -1097,6 +1136,7 @@ export type SubscriptionBySetup = {
   nextChargeAt?: number
   firstCharge?: SetupFirstCharge | null
   duplicateOf?: string
+  duplicate?: DuplicateSubscription
   duplicates?: SetupSubscription[]
   merchantRef?: string
   merchantRefVerified?: boolean
@@ -1129,6 +1169,7 @@ const setupSubscriptionOf = (b: Record<string, unknown>) => {
           }
         : {}),
     ...(typeof b.duplicate_of === 'string' ? { duplicateOf: b.duplicate_of } : {}),
+    ...(duplicateOf(b.duplicate) ? { duplicate: duplicateOf(b.duplicate)! } : {}),
   }
 }
 
@@ -2638,7 +2679,8 @@ export function createP2Flux(options: P2FluxOptions) {
       /* A second subscription of one direct Tron setup (H): signed by P2Flux, so `duplicate_of` is the API's word (no status call needed). Not
        * confirmed - no capability handed over, nothing to activate - but named, so the first payment gets refunded. */
       if (typeof data.duplicate_of === 'string') {
-        return { ...no('DUPLICATE_SETUP_USE'), subscriptionId: data.subscription_id.toLowerCase(), duplicateOf: data.duplicate_of.toLowerCase(), payer: typeof data.payer === 'string' ? (tron ? data.payer : data.payer.toLowerCase()) : '', network: tron ? 'tron' : 'base' }
+        const duplicate = duplicateOf(data.duplicate)
+        return { ...no('DUPLICATE_SETUP_USE'), ...(duplicate ? { duplicate } : {}), subscriptionId: data.subscription_id.toLowerCase(), duplicateOf: data.duplicate_of.toLowerCase(), payer: typeof data.payer === 'string' ? (tron ? data.payer : data.payer.toLowerCase()) : '', network: tron ? 'tron' : 'base' }
       }
       // The reference is the API's own token: what IT says the terms are is what a charge will collect.
       let terms: Record<string, unknown>
@@ -2756,6 +2798,11 @@ export function createP2Flux(options: P2FluxOptions) {
      * The capability is the ONE thing your system stores per subscription - treat it like a
      * credential: encrypted at rest, never in a URL, never in a log. Everything else about the
      * subscription is reconstructed from the chain on demand.
+     *
+     * One wallet per setup (APIs from Dec 2026, setups made by createSubscription from then on): the first wallet
+     * that signs takes the setup; the same wallet again gets the same subscription (safe to retry). Another wallet
+     * gets SETUP_ALREADY_USED (action INVALID_REQUEST, `raw.reason` SETUP_USED_BY_OTHER_WALLET): make a NEW setup
+     * for it - never a second charge for an order that is already paid. Subscription links are not affected.
      */
     async finalizeSubscription(
       setupToken: string,
@@ -2846,6 +2893,8 @@ export function createP2Flux(options: P2FluxOptions) {
       merchantRef?: string
       /** A second subscription of the same setup (the first's id): never activate or renew it - `charge()` is refused (STOP_SUBSCRIPTION). */
       duplicateOf?: string
+      /** With `duplicateOf`: the evidence for the manual refund. */
+      duplicate?: DuplicateSubscription
       raw: Record<string, unknown>
     }> {
       if (input?.network !== 'tron') throw new TypeError("subscriptionRegistered is a Tron call: pass network: 'tron'")
@@ -2858,6 +2907,7 @@ export function createP2Flux(options: P2FluxOptions) {
         ...(typeof body.next_charge_at === 'number' ? { nextChargeAt: body.next_charge_at } : {}),
         ...refEcho(body),
         ...(typeof body.duplicate_of === 'string' ? { duplicateOf: body.duplicate_of } : {}),
+        ...(duplicateOf(body.duplicate) ? { duplicate: duplicateOf(body.duplicate)! } : {}),
         raw: body,
       }
     },
