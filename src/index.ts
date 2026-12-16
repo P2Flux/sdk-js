@@ -1294,7 +1294,8 @@ const linkPayment = (p: Record<string, unknown>): PaymentLinkPayment => ({
   ...(p.timestamp ?? p.paid_at ? { timestamp: (p.timestamp ?? p.paid_at) as number } : {}),
   ...(p.network === 'tron' || p.network === 'base' ? { network: p.network } : {}),
   // A dual link lists its Base payments with `tx_id` = the 0x hash: keep it (only a Tron id is bare).
-  ...(typeof p.tx_id === 'string' ? { txId: p.network === 'base' ? p.tx_id : bareTx(p.tx_id) } : {}),
+  // A Base link's Tron payment names only the 0x `tx_hash` (live Nile run 16 Dec 2026): its Tron id without 0x.
+  ...(typeof p.tx_id === 'string' ? { txId: p.network === 'base' ? p.tx_id : bareTx(p.tx_id) } : p.network === 'tron' && typeof p.tx_hash === 'string' ? { txId: bareTx(p.tx_hash) } : {}),
   ...(p.refundable === false ? { refundable: false as const } : {}),
   ...(p.screening === 'sanctioned' || p.screening === 'unknown' ? { screening: p.screening as 'sanctioned' | 'unknown' } : {}),
 })

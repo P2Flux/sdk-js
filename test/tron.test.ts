@@ -507,6 +507,16 @@ test('review 1 lows: Base tx ids of dual links keep 0x, recoverPayment orderStat
   assert.deepEqual(base.calls[0]!.body, { intent: 'p2f1.x', tx_hash: '0x' + TXID })
 })
 
+test('live Nile: a Base link paid on Tron (payment names only the 0x tx_hash) gets the Tron txId', async () => {
+  const manage = tok('p2lm1', { c: 84532 })
+  const a = api({ '/v1/links/status': [200, { kind: 'once', id: '0x01', chain_id: 84532, recipient: BASE, tron_recipient: TRON, amount: '5.00', state: 'open', paid: true, payment: { network: 'tron', tx_hash: '0x' + TXID, block_number: '', reference: '0x11', amount_units: '5000000', timestamp: 9, payer: TRON } }] })
+  const st = await p2flux(a.impl).paymentLinkStatus({ manage })
+  assert.equal(st.payment?.txId, TXID)
+  assert.equal(st.payment?.txHash, '0x' + TXID)
+  const b = api({ '/v1/links/status': [200, { kind: 'once', id: '0x01', chain_id: 84532, recipient: BASE, amount: '5.00', state: 'open', paid: true, payment: { tx_hash: '0x' + TXID, block_number: '1', reference: '0x11', amount_units: '5000000', timestamp: 9 } }] })
+  assert.equal((await p2flux(b.impl).paymentLinkStatus({ manage })).payment?.txId, undefined, 'a Base payment: unchanged')
+})
+
 test('PHP parity: a settling Tron payment is PAYMENT_CONFIRMING / WAIT, and recoverPayment finds it', async () => {
   const reference = '0x' + '11'.repeat(32)
   const intent = tok('p2t2', { reference })
@@ -564,7 +574,7 @@ test('PHP parity: payment.paid of a link paid on its other network (no intent) i
     legPayment,
   ] }] })
   const st = await p2flux(a.impl).paymentLinkStatus({ manage: baseManage })
-  assert.deepEqual(st.payments![1], { txHash: legTx, blockNumber: '123', reference: legRef, amountUnits: '5000000', timestamp: 9, network: 'tron' })
+  assert.deepEqual(st.payments![1], { txHash: legTx, blockNumber: '123', reference: legRef, amountUnits: '5000000', timestamp: 9, network: 'tron', txId: legTx.slice(2) })
   assert.equal(st.payments![0]!.network, undefined)
 })
 
