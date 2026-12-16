@@ -64,6 +64,34 @@
     only), and the charge goes ahead.
   - `tron.post` takes an API path only (`/v1/...`) and throws a TypeError for anything else.
 
+### Added: backend items A-H (dual orders, duplicates, one open refund, setups used once)
+
+- **Duplicates of a dual order (B).** `verifyPayment` / `recoverPayment` of a `tronRecipient` order read
+  `refundReference` (the order's own payment), `duplicates` (`PaymentDuplicate[]`: every other final payment, with
+  its own `refundReference`) and `duplicatesIncomplete` (the other network unreadable just now: ask again). A
+  losing payment's `PAYMENT_ALREADY_PROCESSED` carries its `refundReference`. Absent for Base-only orders.
+- **`payment.duplicate` (B/E).** `notifyDuplicates` on `createPayment` / `createPaymentLink` (sent as
+  `notify_duplicates`, echoed as `notifyDuplicates: true`). `handleNotification` answers the event as NOT a
+  payment, never `confirmed`: reason `DUPLICATE_PAYMENT`, with `duplicate` once recover lists that same
+  transaction (else `NOT_FOUND`; an incomplete list throws `RETRY_LATER`). A link's duplicate is a hint with `detail`.
+- **Refund by reference (A).** `prepareRefund` / `verifyRefund` take `{ intent, refundReference }` (new type
+  `RefundByReference`): a Base intent sends `refund_reference` (a bare Tron refund id gets the `0x` Base needs); a
+  Tron intent sends its `tron:` reference as `tx_id`, and a `base:` one is refused locally (`BASE_ONLY_OPTION`).
+  `RefundPreparation` / `RefundVerification` read `refundReference`.
+- **One open refund (F).** New code `REFUND_IN_PROGRESS` (action `WAIT`) and `refundInProgress(err)`: the open
+  refund's `reason`, `refundAmountUnits`, `expiresAt`, `reserved`, `reconcileAfter`, `refundTxId`. The same amount
+  again answers the same refund token. `/v1/refunds/reserve` is the hosted refund page's own call: not wrapped.
+- **Final link payments (C).** `PaymentLinkPayment.final` (a payment on the link's other network, listed only
+  once final). `payment.paid` events that now carry the other network's `intent` are verified as intents.
+- **A direct Tron setup is used once (D/H).** `subscriptionBySetup(setup)` (read only, never the capability) and
+  `redeliverSubscriptionCreated(setup)` (merchant token / partner key; the same event again). New code
+  `SETUP_ALREADY_USED` (action `INVALID_REQUEST`); `resolveSubscription` reads `used`. `handleSubscriptionCreated`
+  answers an event with `duplicate_of` as `confirmed: false`, reason `DUPLICATE_SETUP_USE`, with `duplicateOf` and
+  no capability. `ChargeResult` gains `reason` and `duplicateOf` (charging a duplicate: `PERMISSION_REVOKED`,
+  `STOP_SUBSCRIPTION`, reason `DUPLICATE_SETUP_USE`); `subscriptionRegistered` reads `duplicateOf`.
+- **The not-found window (G).** A Tron `PAYMENT_NOT_FOUND` (verify and recover) reads `window`
+  (`not_started` / `open` / `closed`), `startBy`, `expiresAt`, `watchUntil`, `receivedUnits`.
+
 ### Upgrade notes (Base merchants)
 
 - A `T...` recipient now creates a Tron payment, subscription or link (before: the Base API refused it). With an

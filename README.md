@@ -416,8 +416,52 @@ const done = await p2flux.verifyRefund({ intent: tronOnly.intent, txHash: 'ab'.r
 ```
 
 A payment through a Tron link is refunded with `{ manage, txHash }` instead of the intent. `txHash` takes the
-Tron id with or without `0x`. A dual (Base) order that the buyer paid on Tron cannot be refunded through the API
-yet: that is coming, pending a backend change. Until then, send it from your Tron wallet yourself.
+Tron id with or without `0x`.
+
+**Dual orders: one payment, duplicates refunded.** A `tronRecipient` order is paid once. If the buyer pays it on
+both networks (or twice), `verifyPayment` / `recoverPayment` answer the order's ONE payment with its
+`refundReference`, and every other final payment in `duplicates` (each with its own `refundReference`;
+`duplicatesIncomplete` means the other network could not be read just now - ask again). A duplicate is never a
+second sale: never fulfil, never activate, never extend for it; record it once, apart from sales, as a refund due.
+Refund any one payment by its reference - a dual (Base) order's Tron payment too, through the Base API, with a
+client whose `merchantToken` is the Tron wallet's:
+
+```ts
+const v = await p2flux.verifyPayment(both.intent, txHash)
+for (const d of v.valid ? v.duplicates ?? [] : []) recordRefundDue(d.refundReference, d.amountUnits)
+const r = await tron.prepareRefund({ intent: both.intent, refundReference: 'tron:' + 'ab'.repeat(32) }, '25000000')
+// Send r.transfer from the Tron wallet (or open r.checkoutUrl), then verify by the same reference:
+const ok = await tron.verifyRefund({ intent: both.intent, refundReference: 'tron:' + 'ab'.repeat(32) }, '25000000', 'cd'.repeat(32))
+```
+
+`notifyDuplicates: true` on `createPayment` / `createPaymentLink` (with `notifyUrl`) also sends `payment.duplicate`
+for each duplicate; `handleNotification` answers it `confirmed: false`, reason `DUPLICATE_PAYMENT`, with the
+`duplicate` once the API lists it. Without the option no such event is sent.
+
+**One open refund per payment.** Preparing again with the same amount answers the same refund token; another amount
+throws `REFUND_IN_PROGRESS` (action `WAIT`): show `refundInProgress(err)` (amount, expiry, whether the refund page
+reserved it), never retry blindly. Keep one refund per payment in your own records too: a transfer sent outside
+P2Flux cannot be stopped.
+
+```ts
+import { refundInProgress } from '@p2flux/sdk'
+```
+
+**A direct Tron setup makes one subscription.** Finalizing a used setup answers `SETUP_ALREADY_USED`.
+`subscriptionBySetup(setup)` tells a cron what became of a setup (`subscribed` only when period 0 is paid and
+confirmed; never the capability); `redeliverSubscriptionCreated(setup)` sends the same `subscription.created`
+again (merchant token). If a buyer still pays a lapsed registration, that second subscription is named
+`duplicateOf` the first: `handleSubscriptionCreated` answers it `confirmed: false`, reason `DUPLICATE_SETUP_USE`
+(no capability), and `charge()` refuses it (`STOP_SUBSCRIPTION`). Refund its first payment; never activate it.
+
+```ts
+const outcome = await p2flux.subscriptionBySetup(setup.setupToken)
+if (outcome.subscribed && !outcome.duplicateOf) await p2flux.redeliverSubscriptionCreated(setup.setupToken)
+```
+
+A Tron payment not found yet names its real window: `window` (`not_started` with `startBy`, or `open` / `closed`
+with `expiresAt`, `watchUntil` and `receivedUnits`). A closed window is not "never paid": a late payment is found
+until `watchUntil`.
 
 **Webhooks** from both APIs are signed with the same key, so `verifyWebhook` needs no change. Tron events carry
 `network: 'tron'` and `tx_id`; `normalizeWebhookEvent(event)` gives one shape for both (`type`, `network`, `txId`,
@@ -428,7 +472,8 @@ yet: that is coming, pending a backend change. Until then, send it from your Tro
 | `payment.paid` for an intent (Tron or Base) | `handleNotification(event, { reference })`, verified by the transaction |
 | `payment.paid` for a Tron link | `handleNotification(event, { linkId })`: the link id inside the intent, trusted after the Tron verify |
 | `payment.paid` for a link paid on its OTHER network (no `intent` in the event) | `handleNotification(event, { linkId, manage })`: an invoice is confirmed from its manage view (`linkPayment`); anything else answers `NEEDS_LINK_STATUS` (answer 2xx, reconcile with `paymentLinkStatus()`) |
-| `subscription.created` | `handleSubscriptionCreated()` |
+| `payment.duplicate` (opt-in `notifyDuplicates`) | `handleNotification(event, { reference })`: never confirmed, reason `DUPLICATE_PAYMENT` - a refund due, never a sale |
+| `subscription.created` | `handleSubscriptionCreated()` (with `duplicate_of`: not confirmed, `DUPLICATE_SETUP_USE`) |
 | `subscription.charged` / `.updated` / `.held` of a link | `handleNotification(event, { linkId, manage })` (`.held`: `heldReason`, e.g. `NETWORK_FEE_HIGH`) |
 | `subscription.charged` of a direct Tron subscription (period 0, no `link_id`) | `UNKNOWN_EVENT`: answer 2xx; use `status()` |
 

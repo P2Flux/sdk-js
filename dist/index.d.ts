@@ -14,7 +14,7 @@
  * with settlement receipts, recovery, subscription setup/finalize/charge/status, cancellation,
  * allowance revocation, refunds. No raw REST calls are needed for a normal integration.
  */
-export type ChargeStatus = 'CHARGED' | 'ALREADY_CHARGED' | 'CONFIRMING' | 'PAYMENT_CONFIRMING' | 'PAYMENT_NOT_FOUND' | 'PAYMENT_RECOVERY_INCONSISTENT' | 'RECOVERY_UNAVAILABLE' | 'REFUNDED' | 'REFUND_CONFIRMING' | 'REFUND_AMOUNT_INVALID' | 'REFUND_WRONG_MERCHANT' | 'REFUND_TRANSACTION_MISMATCH' | 'REFUND_ORIGINAL_PAYMENT_INVALID' | 'INVALID_REFUND_TOKEN' | 'REFUND_TOKEN_EXPIRED' | 'NOT_DUE' | 'INSUFFICIENT_BALANCE' | 'INSUFFICIENT_ALLOWANCE' | 'PERMISSION_REVOKED' | 'SUBSCRIPTION_EXPIRED' | 'INVALID_SUBSCRIPTION' | 'INVALID_REQUEST' | 'AMOUNT_OUT_OF_BOUNDS' | 'PERIOD_OUT_OF_BOUNDS' | 'RPC_ERROR' | 'RELAYER_ERROR' | 'TRANSACTION_REVERTED' | 'INTERNAL_ERROR' | 'NETWORK_ERROR' | 'RATE_LIMITED' | 'CONCURRENCY_LIMIT' | 'GAS_TOO_HIGH' | 'GAS_QUOTE_UNAVAILABLE' | 'GAS_FEE_TOO_HIGH' | 'RELAYER_TX_COST_TOO_HIGH' | 'RELAYER_BUDGET_EXCEEDED' | 'RELAYER_NOT_READY' | 'RPC_BUSY' | 'PAYMENT_TOKEN_GAS_UNSUPPORTED' | 'PAYMENT_TOKEN_GAS_UNAVAILABLE' | 'PAYMENT_TOKEN_GAS_QUOTE_EXPIRED' | 'PAYMENT_TOKEN_GAS_LIMIT_EXCEEDED' | 'INVALID_GAS_QUOTE' | 'INSUFFICIENT_PAYMENT_TOKEN_FOR_GAS' | 'SPONSORED_TRANSACTION_FAILED' | 'SPONSORED_PERMIT_FAILED' | 'SPONSORSHIP_CONFIRMING' | 'INVALID_INTENT' | 'INTENT_EXPIRED' | 'INVALID_REFERENCE' | 'INVALID_LINK' | 'LINK_EXPIRED' | 'LINK_UNAVAILABLE' | 'ALREADY_SUBSCRIBED' | 'PAYER_SANCTIONED' | 'RECIPIENT_SANCTIONED' | 'INVALID_SETUP_TOKEN' | 'SETUP_TOKEN_EXPIRED' | 'INVALID_CANCEL_TOKEN' | 'CANCEL_TOKEN_EXPIRED' | 'TERMS_MISMATCH' | 'PERMISSION_NOT_FOUND' | 'TRANSACTION_NOT_FOUND' | 'PAYMENT_ALREADY_PROCESSED' | 'SETTLED_ELSEWHERE' | 'AMOUNT_BELOW_FEES' | 'WRONG_SPENDER' | 'WRONG_TOKEN' | 'INVALID_EXTRA_DATA' | 'INVALID_SIGNATURE' | 'SIGNATURE_VALIDATION_TOO_EXPENSIVE' | 'UNSUPPORTED_SIGNATURE_FORMAT' | 'WEBHOOK_SIGNATURE_INVALID' | 'WEBHOOK_TOO_OLD' | 'NETWORK_FEE_HIGH' | 'NETWORK_FEE_ABOVE_SIGNED_MAX' | 'TOKEN_FEE_ENABLED' | 'PAYER_PERMISSIONS_CHANGED' | 'PAYER_PERMISSIONS_UNSUPPORTED' | 'REFUND_PAYER_UNSUPPORTED' | 'REFUND_RECORDED_ELSEWHERE' | 'EXCHANGE_NOT_SELLER' | 'TRON_NOT_CONFIGURED';
+export type ChargeStatus = 'CHARGED' | 'ALREADY_CHARGED' | 'CONFIRMING' | 'PAYMENT_CONFIRMING' | 'PAYMENT_NOT_FOUND' | 'PAYMENT_RECOVERY_INCONSISTENT' | 'RECOVERY_UNAVAILABLE' | 'REFUNDED' | 'REFUND_CONFIRMING' | 'REFUND_AMOUNT_INVALID' | 'REFUND_WRONG_MERCHANT' | 'REFUND_TRANSACTION_MISMATCH' | 'REFUND_ORIGINAL_PAYMENT_INVALID' | 'INVALID_REFUND_TOKEN' | 'REFUND_TOKEN_EXPIRED' | 'NOT_DUE' | 'INSUFFICIENT_BALANCE' | 'INSUFFICIENT_ALLOWANCE' | 'PERMISSION_REVOKED' | 'SUBSCRIPTION_EXPIRED' | 'INVALID_SUBSCRIPTION' | 'INVALID_REQUEST' | 'AMOUNT_OUT_OF_BOUNDS' | 'PERIOD_OUT_OF_BOUNDS' | 'RPC_ERROR' | 'RELAYER_ERROR' | 'TRANSACTION_REVERTED' | 'INTERNAL_ERROR' | 'NETWORK_ERROR' | 'RATE_LIMITED' | 'CONCURRENCY_LIMIT' | 'GAS_TOO_HIGH' | 'GAS_QUOTE_UNAVAILABLE' | 'GAS_FEE_TOO_HIGH' | 'RELAYER_TX_COST_TOO_HIGH' | 'RELAYER_BUDGET_EXCEEDED' | 'RELAYER_NOT_READY' | 'RPC_BUSY' | 'PAYMENT_TOKEN_GAS_UNSUPPORTED' | 'PAYMENT_TOKEN_GAS_UNAVAILABLE' | 'PAYMENT_TOKEN_GAS_QUOTE_EXPIRED' | 'PAYMENT_TOKEN_GAS_LIMIT_EXCEEDED' | 'INVALID_GAS_QUOTE' | 'INSUFFICIENT_PAYMENT_TOKEN_FOR_GAS' | 'SPONSORED_TRANSACTION_FAILED' | 'SPONSORED_PERMIT_FAILED' | 'SPONSORSHIP_CONFIRMING' | 'INVALID_INTENT' | 'INTENT_EXPIRED' | 'INVALID_REFERENCE' | 'INVALID_LINK' | 'LINK_EXPIRED' | 'LINK_UNAVAILABLE' | 'ALREADY_SUBSCRIBED' | 'PAYER_SANCTIONED' | 'RECIPIENT_SANCTIONED' | 'INVALID_SETUP_TOKEN' | 'SETUP_TOKEN_EXPIRED' | 'INVALID_CANCEL_TOKEN' | 'CANCEL_TOKEN_EXPIRED' | 'TERMS_MISMATCH' | 'PERMISSION_NOT_FOUND' | 'TRANSACTION_NOT_FOUND' | 'PAYMENT_ALREADY_PROCESSED' | 'SETTLED_ELSEWHERE' | 'AMOUNT_BELOW_FEES' | 'WRONG_SPENDER' | 'WRONG_TOKEN' | 'INVALID_EXTRA_DATA' | 'INVALID_SIGNATURE' | 'SIGNATURE_VALIDATION_TOO_EXPENSIVE' | 'UNSUPPORTED_SIGNATURE_FORMAT' | 'WEBHOOK_SIGNATURE_INVALID' | 'WEBHOOK_TOO_OLD' | 'NETWORK_FEE_HIGH' | 'NETWORK_FEE_ABOVE_SIGNED_MAX' | 'TOKEN_FEE_ENABLED' | 'PAYER_PERMISSIONS_CHANGED' | 'PAYER_PERMISSIONS_UNSUPPORTED' | 'REFUND_PAYER_UNSUPPORTED' | 'REFUND_RECORDED_ELSEWHERE' | 'EXCHANGE_NOT_SELLER' | 'TRON_NOT_CONFIGURED' | 'REFUND_IN_PROGRESS' | 'SETUP_ALREADY_USED';
 export type MerchantAction = 'SUCCESS' | 'WAIT' | 'RETRY_LATER' | 'CUSTOMER_ACTION_REQUIRED' | 'STOP_SUBSCRIPTION' | 'INVALID_REQUEST';
 /** Which network, and so which P2Flux API, an answer is about: USDC on Base or USDT on Tron. */
 export type Network = 'base' | 'tron';
@@ -47,6 +47,10 @@ export type ChargeResult = {
     gasReimbursement?: string;
     periodStart?: string;
     periodEnd?: string;
+    /** The API's reason for a refusal, e.g. DUPLICATE_SETUP_USE with PERMISSION_REVOKED (STOP_SUBSCRIPTION). */
+    reason?: string;
+    /** Tron: this subscription is a second one of the same setup (`duplicateOf` = the first): never renewed. */
+    duplicateOf?: string;
     /** The raw API body, for logging or fields added after this SDK was written. */
     raw: Record<string, unknown>;
 };
@@ -86,6 +90,47 @@ export type PreparedTransaction = {
     network?: Network;
 };
 /**
+ * Another final payment of the same order - paid on both networks (a `tronRecipient` order), or twice. It is money
+ * to refund, never a second sale: record it apart from sales, once (on `refundReference`), and never fulfil for it.
+ */
+export type PaymentDuplicate = {
+    network: Network;
+    /** Base: the 0x hash. Tron: the id without 0x (a coin change payment: its Base hash). */
+    txId: string;
+    /** What arrived (6 decimals) and its units. */
+    amount: string;
+    amountUnits: string;
+    /** Unix seconds the payment was made. */
+    at: number;
+    /** Refund it by this alone: `prepareRefund({ intent, refundReference }, units)`. Absent for a coin change payment. */
+    refundReference?: string;
+    coinChange?: true;
+};
+/**
+ * An order that can be paid on both networks (`tronRecipient`): verify and recover answer its ONE payment (the
+ * first final one, either network) with that payment's `refundReference`, and every other final payment in
+ * `duplicates`. `duplicatesIncomplete`: the other network could not be read just now - ask again later (never a
+ * guess). Absent for a Base-only order.
+ */
+export type OrderPayments = {
+    refundReference?: string;
+    duplicates?: PaymentDuplicate[];
+    duplicatesIncomplete?: true;
+};
+/**
+ * Tron, a payment not found yet: its real window. `not_started` - the buyer never opened the page (`startBy`: the
+ * last moment one can be opened; no window time exists yet). `open` / `closed` with `expiresAt` (the real end,
+ * extended after a partial payment), `watchUntil` (a late payment is still found until then) and `receivedUnits`
+ * once something arrived. A late or partial payment stays discoverable: a closed window is not "never paid".
+ */
+export type PaymentWindow = {
+    window?: 'not_started' | 'open' | 'closed';
+    startBy?: number;
+    expiresAt?: number;
+    watchUntil?: number;
+    receivedUnits?: string;
+};
+/**
  * Which settlement is being refunded: a one-time payment, or one period of a subscription.
  *
  * Identifiers only. The payer, the merchant, the token and the refundable maximum are all derived
@@ -115,7 +160,7 @@ export type RecoveredPayment = {
     /** Tron, not found: where the order stands - `none`, `waiting`, `underpaid` (wait for the rest), `late`, `possible` (yours to accept). */
     orderStatus?: string;
     raw: Record<string, unknown>;
-};
+} & OrderPayments & PaymentWindow;
 /**
  * The settlement of one recurring period, recovered from the chain.
  *
@@ -194,6 +239,38 @@ export type RefundOriginal = {
     manage: string;
     txHash: string;
 };
+/**
+ * One payment of an order named by its refund reference (`base:0x<hash>` or `tron:<id>`, from verify/recover's
+ * `refundReference` or a `duplicates[]` entry) - the way to refund a dual order's Tron payment or any duplicate
+ * without touching the order's own payment. Sent to the API of the intent: a Base intent's `tron:` payment is
+ * prepared on the Base API with this client's `merchantToken` being the TRON wallet's token (server side only).
+ * A Tron intent takes its own `tron:` references (sent as its `tx_id`).
+ */
+export type RefundByReference = {
+    intent: string;
+    refundReference: string;
+};
+/** `REFUND_IN_PROGRESS`: the payment's open refund, as the API names it. Show it; do not prepare another. */
+export type OpenRefund = {
+    /** REFUND_EXECUTING (a page is sending it, or the chain is still read), REFUND_CONFIRMING, REFUND_SENT_UNRECORDED (Base), REFUND_SENT_UNVERIFIED (Tron). */
+    reason?: string;
+    refundAmountUnits?: string;
+    /** Unix seconds the open refund's token expires. */
+    expiresAt?: number;
+    /** A refund page reserved it: its transfer may already be sent. */
+    reserved: boolean;
+    /** Once expired: not released before this (unix seconds), and only if the chain shows nothing sent. */
+    reconcileAfter?: number;
+    /** Its transfer, when one was found (Base 0x hash; Tron id without 0x). */
+    refundTxId?: string;
+    raw: Record<string, unknown>;
+};
+/**
+ * The open refund behind a `REFUND_IN_PROGRESS` error from `prepareRefund`, else null. A repeat of the SAME amount
+ * answers the same refund token instead (no error); another amount gets this. Show it to the admin (amount, expiry,
+ * whether a page reserved it) - never prepare a second refund around it.
+ */
+export declare function refundInProgress(err: unknown): OpenRefund | null;
 export type RefundPreparation = {
     /**
      * Short-lived capability for the merchant's BROWSER, to be put in the checkout fragment.
@@ -231,6 +308,8 @@ export type RefundPreparation = {
     refundedUnits?: string;
     /** Tron: the hosted refund page for this refund, when the API names one. */
     checkoutUrl?: string;
+    /** Echoed for a refund prepared by a `tron:` refund reference. */
+    refundReference?: string;
     raw: Record<string, unknown>;
 };
 export type RefundVerification = {
@@ -251,6 +330,8 @@ export type RefundVerification = {
     /** Tron: everything refunded of the payment so far, and whether that is all of it. */
     refundedUnits?: string;
     refundState?: 'refunded' | 'partially_refunded';
+    /** When the API echoes the refund reference the refund was verified by. */
+    refundReference?: string;
     raw: Record<string, unknown>;
 };
 /** Terms for a one-time payment: who gets paid, and how much USDC (decimal string, "12.50"). */
@@ -336,6 +417,12 @@ export type PaymentTerms = {
      * A Tron-only merchant passes its `T...` address as `recipient` instead (no Base wallet needed).
      */
     tronRecipient?: string;
+    /**
+     * Optional, with `notifyUrl` and `tronRecipient`: also send `payment.duplicate` when the order receives another final
+     * payment besides its own (paid on both networks, or twice). `handleNotification` answers it as NOT a payment
+     * (never `confirmed`): refund it by its `refundReference`. Omit it and no such event is ever sent.
+     */
+    notifyDuplicates?: boolean;
 };
 /** What one sponsored operation will cost the buyer, and how long the price stands. */
 export type NetworkFeeQuote = {
@@ -419,6 +506,8 @@ export type PaymentIntent = {
     network?: Network;
     /** Echoed when created with `tronRecipient`. */
     tronRecipient?: string;
+    /** Present (true) when `notifyDuplicates` was accepted (with a webhook). */
+    notifyDuplicates?: true;
     raw: Record<string, unknown>;
 };
 export type PaymentFees = {
@@ -591,6 +680,12 @@ export type SubscriptionCreatedResult = {
     allowanceReady?: boolean;
     merchantRef?: string;
     network?: Network;
+    /**
+     * Tron, reason DUPLICATE_SETUP_USE: this subscription is a SECOND one of your setup (its buyer paid a lapsed
+     * registration anyway) - `duplicateOf` is the first. Never activate or extend anything for it, and never charge
+     * it (the API refuses): refund its first payment by hand (`subscriptionId`, `payer`) and flag it to the admin.
+     */
+    duplicateOf?: string;
 };
 export type VerifyWebhookOptions = {
     /** kid -> base64url public key. Default: the API's own, from `capabilities()`, fetched once and cached. */
@@ -608,7 +703,7 @@ export type VerifyWebhookOptions = {
  * `WRONG_TOKEN` and friends when the transaction does not pay this intent. Only a broken request
  * or the API being unreachable throws.
  */
-export type PaymentVerification = {
+export type PaymentVerification = ({
     valid: true;
     txHash: string;
     reference?: string;
@@ -650,7 +745,7 @@ export type PaymentVerification = {
     paidAt?: number;
     late?: boolean;
     raw: Record<string, unknown>;
-} | {
+} & OrderPayments) | ({
     valid: false;
     code: ChargeStatus;
     /** Local guidance for the code: WAIT means poll the same hash, INVALID_REQUEST means stop. */
@@ -660,8 +755,10 @@ export type PaymentVerification = {
     network?: Network;
     /** Tron, with PAYMENT_NOT_FOUND: where the order stands (`none`, `waiting`, `underpaid`, `late`, `possible`...). */
     status?: string;
+    /** PAYMENT_ALREADY_PROCESSED of a dual order's other payment (Tron answers): that payment's own refund reference. */
+    refundReference?: string;
     raw: Record<string, unknown>;
-};
+} & PaymentWindow);
 /** Terms for a subscription: USDC per period, period length in seconds, optional end (unix). */
 /**
  * How much ERC-20 allowance the hosted checkout asks the customer's wallet for.
@@ -758,6 +855,54 @@ export type ResolvedSubscription = {
     merchantRefVerified?: boolean;
     /** Tron: `contract` is the spender to approve (base58); `start` and `typedData` only when resolved with a payer. */
     network?: Network;
+    /** Tron: this setup already made a subscription (`state` 'activated'): nothing to sign or pay - SETUP_ALREADY_USED. A new subscription needs a new setup. */
+    used?: {
+        subscriptionId: string;
+        state: string;
+    };
+    raw: Record<string, unknown>;
+};
+/** Period 0 of a direct Tron subscription (paid by the buyer at signup): never charge it again. */
+export type SetupFirstCharge = {
+    txId: string;
+    /** `0x` + txId. */
+    txHash: string;
+    amount?: string;
+    net?: string;
+    fee?: string;
+    fixedFee?: string;
+    gasReimbursement?: string;
+};
+/** One subscription a direct Tron setup made (`subscriptionBySetup`). */
+export type SetupSubscription = {
+    subscriptionId: string;
+    state: 'pending' | 'active' | 'ended';
+    /** Only with a merchant token (or partner key). */
+    payer?: string;
+    start?: number;
+    nextChargeAt?: number;
+    firstCharge?: SetupFirstCharge | null;
+    /** A second subscription of the same setup: refund it, never activate or renew it. */
+    duplicateOf?: string;
+};
+/** `subscriptionBySetup`: the outcome of a direct Tron setup. Never the capability. */
+export type SubscriptionBySetup = {
+    network: 'tron';
+    /** Period 0 paid AND confirmed. Mark the signup paid only when true and `duplicateOf` is absent. */
+    subscribed: boolean;
+    /** `none`: a live setup nobody signed yet; `unknown`: expired and no records left (see retention). */
+    state: 'none' | 'pending' | 'active' | 'ended' | 'unknown';
+    subscriptionId?: string;
+    payer?: string;
+    start?: number;
+    nextChargeAt?: number;
+    firstCharge?: SetupFirstCharge | null;
+    duplicateOf?: string;
+    duplicates?: SetupSubscription[];
+    merchantRef?: string;
+    merchantRefVerified?: boolean;
+    /** Unix seconds the setup token expired or expires. */
+    setupExpiresAt: number;
     raw: Record<string, unknown>;
 };
 export type FinalizedSubscription = {
@@ -843,6 +988,8 @@ export type PaymentLinkTerms = {
     confirmation?: ConfirmationLevel;
     /** As `PaymentTerms.tronRecipient`: a Base link that also takes USDT on Tron. A `T...` `recipient` makes a Tron-only link. */
     tronRecipient?: string;
+    /** As `PaymentTerms.notifyDuplicates`, for every payment through the link (with `notifyUrl` and a second wallet). */
+    notifyDuplicates?: boolean;
 };
 /** A link's terms, as the API states them. */
 export type PaymentLinkTermsView = {
@@ -882,6 +1029,8 @@ export type PaymentLink = PaymentLinkTermsView & {
     notifyUrl?: string;
     /** P2Flux's hosted payment page for this link. Absent from older APIs; self-hosted: `checkoutLink()`. */
     checkoutUrl?: string;
+    /** Present (true) when `notifyDuplicates` was accepted (with a webhook). */
+    notifyDuplicates?: true;
     raw: Record<string, unknown>;
 };
 /** What `handleNotification` concluded about one webhook. Fulfil only when `confirmed`. */
@@ -895,8 +1044,8 @@ export type NotificationResult = {
      * `subscriber.state`.
      */
     dedupeKey?: string;
-    type: 'payment.paid' | 'subscription.charged' | 'subscription.updated' | 'subscription.held' | string;
-    /** Why it is not confirmed: a verify code (e.g. TERMS_MISMATCH), NOT_YOUR_ORDER, NOT_FOUND, NOT_CURRENT, NOT_CHARGED, NEEDS_LINK_STATUS, MALFORMED, UNKNOWN_EVENT. */
+    type: 'payment.paid' | 'payment.duplicate' | 'subscription.charged' | 'subscription.updated' | 'subscription.held' | string;
+    /** Why it is not confirmed: a verify code (e.g. TERMS_MISMATCH), NOT_YOUR_ORDER, NOT_FOUND, NOT_CURRENT, NOT_CHARGED, NEEDS_LINK_STATUS, DUPLICATE_PAYMENT, MALFORMED, UNKNOWN_EVENT. */
     reason?: string;
     /** payment.paid: the API's own verdict. */
     payment?: PaymentVerification;
@@ -911,8 +1060,13 @@ export type NotificationResult = {
     linkPayment?: PaymentLinkPayment;
     /** subscription.held (Tron): why this period's renewal waits, e.g. NETWORK_FEE_HIGH. Informational: keep billing. */
     heldReason?: string;
-    /** NEEDS_LINK_STATUS: what to do instead. */
+    /** NEEDS_LINK_STATUS, DUPLICATE_PAYMENT of a link: what to do instead. */
     detail?: string;
+    /**
+     * `payment.duplicate` (reason DUPLICATE_PAYMENT, never confirmed): the duplicate as the API's recover answer lists
+     * it. Record it once (on `refundReference`) as "duplicate payment - refund due", apart from sales; never fulfil.
+     */
+    duplicate?: PaymentDuplicate;
 };
 /** One webhook event's delivery record (`webhookDeliveries`). */
 export type WebhookDelivery = {
@@ -947,6 +1101,8 @@ export type PaymentLinkPayment = {
     /** Set when the API names it: a dual link lists the payments of both networks. Tron ids without 0x. */
     network?: Network;
     txId?: string;
+    /** A payment on the link's other network: listed only once final there (`true`). Never counted before. */
+    final?: true;
 };
 export type PaymentLinkSubscriber = {
     subscriptionId: string;
@@ -1288,6 +1444,32 @@ export declare function createP2Flux(options: P2FluxOptions): {
         subscription?: string;
         nextChargeAt?: number;
         merchantRef?: string;
+        /** A second subscription of the same setup (the first's id): never activate or renew it - `charge()` is refused (STOP_SUBSCRIPTION). */
+        duplicateOf?: string;
+        raw: Record<string, unknown>;
+    }>;
+    /**
+     * Tron: what became of a direct subscription setup, by its setup token - read only, no merchant token needed,
+     * also after the token expired. For a cron that missed `subscription.created` (closed tab, site down): mark the
+     * signup paid only when `subscribed` (period 0 paid AND confirmed) and NOT `duplicateOf`; take period 0 from
+     * `firstCharge`. It never returns the capability: get that with `redeliverSubscriptionCreated` or
+     * `subscriptionRegistered` (merchant token). `duplicates`: other subscriptions of the same setup - refund their
+     * first payment by hand; never activate them. `payer` only with a merchant token (or partner key). Records are
+     * kept 7 days unpaid, 30 days after you fetched an active one (else until its terms end); then `state: 'unknown'`.
+     */
+    subscriptionBySetup(setup: string): Promise<SubscriptionBySetup>;
+    /**
+     * Tron: send the setup's `subscription.created` again - the SAME event (same id, same subscription, same
+     * capability), also after its retries ran out; never a new subscription. Needs this client's merchant token for
+     * the receiving wallet (or a partner key). Refused: EXCHANGE_NOT_SELLER (reason MERCHANT_TOKEN_REQUIRED),
+     * PERMISSION_NOT_FOUND (reason NOT_SUBSCRIBED: nothing paid and confirmed yet), INVALID_REQUEST (reason
+     * NO_NOTIFY_URL), RATE_LIMITED (3 an hour per subscription). Answer it with `handleSubscriptionCreated`.
+     */
+    redeliverSubscriptionCreated(setup: string): Promise<{
+        network: "tron";
+        subscriptionId: string;
+        eventId: string;
+        queued: boolean;
         raw: Record<string, unknown>;
     }>;
     /**
@@ -1403,12 +1585,18 @@ export declare function createP2Flux(options: P2FluxOptions): {
      * The maximum is the commercial amount the buyer actually paid, so a full refund means the
      * merchant absorbs the original P2Flux fee.
      *
-     * **P2Flux keeps no refund history.** It cannot tell you whether this payment was already
-     * refunded, and calling this twice will happily prepare two valid refunds. Enforcing one refund
-     * per payment is your integration's job, and the safe place to do it is BEFORE this call:
-     * reserve the order row atomically, then prepare.
+     * **One open refund per payment** (APIs from Dec 2026): while one is open, the same amount answers the
+     * SAME refund token, and another amount throws `REFUND_IN_PROGRESS` (action WAIT) - read its terms with
+     * `refundInProgress(err)` and show them, never retry blindly. That guards one open refund, not your
+     * history: older APIs prepare a second refund happily, and a transfer sent outside P2Flux cannot be
+     * stopped. Keep one refund per payment in your own records too - reserve the order row atomically, then
+     * prepare. The hosted refund page reserves the refund right before the wallet sends (`/v1/refunds/reserve`,
+     * the page's own call: nothing for your server to do).
+     *
+     * `{ intent, refundReference }` names one payment of a dual order (its Tron payment, or a duplicate) by
+     * the `refundReference` verify/recover gave it.
      */
-    prepareRefund(original: RefundOriginal, amountUnits: string): Promise<RefundPreparation>;
+    prepareRefund(original: RefundOriginal | RefundByReference, amountUnits: string): Promise<RefundPreparation>;
     /**
      * Did the refund actually happen, and has it settled?
      *
@@ -1424,7 +1612,7 @@ export declare function createP2Flux(options: P2FluxOptions): {
      * Never throws for a refund that is merely still confirming: that comes back as
      * `confirming: true`, and the correct response is to poll this same hash.
      */
-    verifyRefund(original: RefundOriginal, amountUnits: string, refundTxHash: string): Promise<RefundVerification>;
+    verifyRefund(original: RefundOriginal | RefundByReference, amountUnits: string, refundTxHash: string): Promise<RefundVerification>;
     /** What a refund token authorizes, read back by the page that holds it. */
     resolveRefund(refundToken: string): Promise<ResolvedRefund>;
     /**
@@ -1467,6 +1655,8 @@ export declare function createP2Flux(options: P2FluxOptions): {
      *   access up to there (idempotent on `dedupeKey`), never "one more period per event".
      * - `subscription.updated` confirmed: apply `subscriber.state` as it is now (no `dedupeKey`: setting a
      *   state twice is harmless, skipping one is not).
+     * - `payment.duplicate` is NEVER confirmed (reason DUPLICATE_PAYMENT): a second payment of a paid order. With
+     *   `duplicate` (checked with the API): record it once, on `duplicate.refundReference`, as a refund due.
      *
      * Answer the POST with a 2xx when this returns. It THROWS when the answer is not final yet (a payment
      * still confirming, the API busy or unreachable): answer with a 5xx then, and P2Flux sends it again.

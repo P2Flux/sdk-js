@@ -454,6 +454,8 @@ test('every client method given a Tron token or address goes to the Tron API or 
     finalizeSubscription: (c) => c.finalizeSubscription(setup, TRON, '0x'),
     charge: (c) => c.charge(cap),
     subscriptionRegistered: (c) => c.subscriptionRegistered({ subscriptionId: '0x' + 'cd'.repeat(32), network: 'tron' }),
+    subscriptionBySetup: (c) => c.subscriptionBySetup(setup),
+    redeliverSubscriptionCreated: (c) => c.redeliverSubscriptionCreated(setup),
     createPaymentLink: (c) => c.createPaymentLink({ kind: 'once', recipient: TRON, amount: '5' }),
     openPaymentLink: (c) => c.openPaymentLink(link, TRON),
     subscribePaymentLink: (c) => c.subscribePaymentLink(link, cap),

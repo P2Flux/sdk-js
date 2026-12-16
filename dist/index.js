@@ -15,12 +15,33 @@
  * allowance revocation, refunds. No raw REST calls are needed for a normal integration.
  */
 import { keccak256 } from './keccak.js';
-/** Wire shape: `txHash` is `tx_hash`, and the settlement key stays whatever the caller passed. */
+/**
+ * The open refund behind a `REFUND_IN_PROGRESS` error from `prepareRefund`, else null. A repeat of the SAME amount
+ * answers the same refund token instead (no error); another amount gets this. Show it to the admin (amount, expiry,
+ * whether a page reserved it) - never prepare a second refund around it.
+ */
+export function refundInProgress(err) {
+    if (!(err instanceof P2FluxError) || err.status !== 'REFUND_IN_PROGRESS')
+        return null;
+    const r = err.raw;
+    const tx = r.refund_tx_id ?? r.refund_tx_hash;
+    return {
+        ...(typeof r.reason === 'string' ? { reason: r.reason } : {}),
+        ...(typeof r.refund_amount_units === 'string' ? { refundAmountUnits: r.refund_amount_units } : {}),
+        ...(typeof r.expires_at === 'number' ? { expiresAt: r.expires_at } : {}),
+        reserved: r.reserved === true,
+        ...(typeof r.reconcile_after === 'number' ? { reconcileAfter: r.reconcile_after } : {}),
+        ...(typeof tx === 'string' ? { refundTxId: tx } : {}),
+        raw: r,
+    };
+}
+/** Wire shape: `txHash` is `tx_hash`, `refundReference` is `refund_reference`; the settlement key stays whatever the caller passed. */
 const refundBody = (original) => {
-    const { txHash, periodIndex, ...rest } = original;
+    const { txHash, periodIndex, refundReference, ...rest } = original;
     return {
         ...rest,
-        tx_hash: txHash,
+        ...(txHash === undefined ? {} : { tx_hash: txHash }),
+        ...(refundReference === undefined ? {} : { refund_reference: refundReference }),
         ...(periodIndex === undefined ? {} : { period_index: periodIndex }),
     };
 };
@@ -30,14 +51,46 @@ const tronOriginal = (original) => {
     // Tron refunds name the payment (intent) or the link (manage); a renewal's capability is not one.
     if (tronToken(o.subscription))
         throw new P2FluxError('INVALID_REQUEST', 'INVALID_REQUEST', { error: 'INVALID_REQUEST', reason: 'BASE_ONLY_OPTION', options: ['subscription'], detail: 'not available on Tron: subscription (refund a Tron payment by its intent, or a link payment by its manage token)' });
-    return tronToken(o.intent ?? o.manage);
+    const tron = tronToken(o.intent ?? o.manage);
+    /* The Tron API names a payment by its tx_id: a `tron:` reference is exactly that. A `base:` one (a Tron order's
+     * Base payment) has no Tron route: refused here, nothing sent. */
+    if (tron && o.refundReference !== undefined && !(typeof o.refundReference === 'string' && /^tron:[0-9a-f]{64}$/.test(o.refundReference))) {
+        throw new P2FluxError('INVALID_REQUEST', 'INVALID_REQUEST', { error: 'INVALID_REQUEST', reason: 'BASE_ONLY_OPTION', options: ['refundReference'], detail: 'not available on Tron: a refund reference other than tron:<id> (a Base payment is refunded through the Base API)' });
+    }
+    return tron;
 };
 const tronRefundBody = (original) => {
     const o = original;
     return {
         ...(o.intent === undefined ? {} : { intent: o.intent }),
         ...(o.manage === undefined ? {} : { manage: o.manage }),
-        tx_id: bareTx(o.txHash),
+        tx_id: o.refundReference === undefined ? bareTx(o.txHash ?? '') : o.refundReference.slice('tron:'.length),
+    };
+};
+/** The by-setup fields of one subscription; nothing when absent. */
+const setupSubscriptionOf = (b) => {
+    const f = b.first_charge;
+    return {
+        ...(typeof b.subscription_id === 'string' ? { subscriptionId: b.subscription_id } : {}),
+        ...(typeof b.payer === 'string' ? { payer: b.payer } : {}),
+        ...(typeof b.start === 'number' ? { start: b.start } : {}),
+        ...(typeof b.next_charge_at === 'number' ? { nextChargeAt: b.next_charge_at } : {}),
+        ...(f === null
+            ? { firstCharge: null }
+            : f && typeof f === 'object'
+                ? {
+                    firstCharge: {
+                        txId: f.tx_id,
+                        txHash: (f.tx_hash ?? `0x${f.tx_id}`),
+                        ...(typeof f.amount === 'string' ? { amount: f.amount } : {}),
+                        ...(typeof f.net === 'string' ? { net: f.net } : {}),
+                        ...(typeof f.fee === 'string' ? { fee: f.fee } : {}),
+                        ...(typeof f.fixed_fee === 'string' ? { fixedFee: f.fixed_fee } : {}),
+                        ...(typeof f.gas_reimbursement === 'string' ? { gasReimbursement: f.gas_reimbursement } : {}),
+                    },
+                }
+                : {}),
+        ...(typeof b.duplicate_of === 'string' ? { duplicateOf: b.duplicate_of } : {}),
     };
 };
 export class P2FluxError extends Error {
@@ -151,6 +204,9 @@ const ACTIONS = {
     REFUND_RECORDED_ELSEWHERE: 'INVALID_REQUEST',
     // A configuration error: set tronApiUrl. No retry changes it.
     TRON_NOT_CONFIGURED: 'INVALID_REQUEST',
+    // As the APIs map them: wait for the open refund (its terms are in `raw`); a used setup never becomes free again.
+    REFUND_IN_PROGRESS: 'WAIT',
+    SETUP_ALREADY_USED: 'INVALID_REQUEST',
 };
 const linkTerms = (b) => ({
     kind: b.kind,
@@ -187,6 +243,7 @@ const linkPayment = (p) => ({
     ...(typeof p.tx_id === 'string' ? { txId: p.network === 'base' ? p.tx_id : bareTx(p.tx_id) } : p.network === 'tron' && typeof p.tx_hash === 'string' ? { txId: bareTx(p.tx_hash) } : {}),
     ...(p.refundable === false ? { refundable: false } : {}),
     ...(p.screening === 'sanctioned' || p.screening === 'unknown' ? { screening: p.screening } : {}),
+    ...(p.final === true ? { final: true } : {}),
 });
 const HOSTED_CHECKOUT = {
     'api.p2flux.com': 'https://pay.p2flux.com',
@@ -294,6 +351,34 @@ const txIdOf = (body, network, hashKey = 'tx_hash', idKey = 'tx_id') => {
     const id = body[idKey] ?? body[hashKey];
     return typeof id === 'string' ? { txId: network === 'tron' ? bareTx(id) : id } : {};
 };
+/** `refund_reference`, `duplicates`, `duplicates_incomplete` of a dual order's verify/recover answer; nothing when absent. */
+const orderPayments = (b) => ({
+    ...(typeof b.refund_reference === 'string' ? { refundReference: b.refund_reference } : {}),
+    ...(Array.isArray(b.duplicates)
+        ? {
+            duplicates: b.duplicates.map((d) => ({
+                network: d.network === 'tron' ? 'tron' : 'base',
+                txId: d.tx_id,
+                amount: d.amount,
+                amountUnits: d.amount_units,
+                at: d.at,
+                ...(typeof d.refund_reference === 'string' ? { refundReference: d.refund_reference } : {}),
+                ...(d.coin_change === true ? { coinChange: true } : {}),
+            })),
+        }
+        : {}),
+    ...(b.duplicates_incomplete === true ? { duplicatesIncomplete: true } : {}),
+});
+/** A Tron not-found answer's window (`window`, `start_by`, `expires_at`, `watch_until`, `received_units`); nothing when absent. */
+const paymentWindow = (b) => ({
+    ...(b.window === 'not_started' || b.window === 'open' || b.window === 'closed' ? { window: b.window } : {}),
+    ...(typeof b.start_by === 'number' ? { startBy: b.start_by } : {}),
+    ...(typeof b.expires_at === 'number' ? { expiresAt: b.expires_at } : {}),
+    ...(typeof b.watch_until === 'number' ? { watchUntil: b.watch_until } : {}),
+    ...(typeof b.received_units === 'string' ? { receivedUnits: b.received_units } : {}),
+});
+/** Same transaction? Base `0x` hashes and Tron ids compared without 0x, case-insensitively. */
+const sameTx = (a, b) => typeof a === 'string' && typeof b === 'string' && /^[0-9a-f]{64}$/.test(bareTx(a).toLowerCase()) && bareTx(a).toLowerCase() === bareTx(b).toLowerCase();
 /**
  * One webhook event, the same shape from both APIs: the event's data plus `type`, `network` (default base)
  * and `txId` (Tron `tx_id`, Base `tx_hash`). Pure - it checks nothing: run `verifyWebhook` first.
@@ -661,6 +746,8 @@ export function createP2Flux(options) {
             ...(typeof body.gas_reimbursement === 'string' ? { gasReimbursement: body.gas_reimbursement } : {}),
             ...(typeof body.period_start === 'string' ? { periodStart: body.period_start } : {}),
             ...(typeof body.period_end === 'string' ? { periodEnd: body.period_end } : {}),
+            ...(typeof body.reason === 'string' ? { reason: body.reason } : {}),
+            ...(typeof body.duplicate_of === 'string' ? { duplicateOf: body.duplicate_of } : {}),
             raw: body,
         };
     };
@@ -759,6 +846,7 @@ export function createP2Flux(options) {
                 ...(terms.exchangeToleranceBps === undefined ? {} : { exchange_tolerance_bps: terms.exchangeToleranceBps }),
                 ...(terms.confirmation === undefined ? {} : { confirmation: terms.confirmation }),
                 ...(terms.tronRecipient === undefined ? {} : { tron_recipient: terms.tronRecipient }),
+                ...(terms.notifyDuplicates === undefined ? {} : { notify_duplicates: terms.notifyDuplicates }),
             });
             const pay = (body.pay ?? {});
             return {
@@ -785,6 +873,7 @@ export function createP2Flux(options) {
                 ...(body.fees && typeof body.fees === 'object' ? { fees: paymentFees(body.fees) } : {}),
                 network: networkOf(body, tron),
                 ...(typeof body.tron_recipient === 'string' ? { tronRecipient: body.tron_recipient } : {}),
+                ...(body.notify_duplicates === true ? { notifyDuplicates: true } : {}),
                 raw: body,
             };
         },
@@ -1042,6 +1131,7 @@ export function createP2Flux(options) {
                     ...(typeof body.payer === 'string' ? { payer: body.payer } : {}),
                     ...(typeof body.paid_at === 'number' ? { paidAt: body.paid_at } : {}),
                     ...(typeof body.late === 'boolean' ? { late: body.late } : {}),
+                    ...orderPayments(body),
                     raw: body,
                 };
             }
@@ -1056,6 +1146,8 @@ export function createP2Flux(options) {
                 ...(typeof body.reason === 'string' ? { reason: body.reason } : {}),
                 network,
                 ...(typeof body.status === 'string' ? { status: body.status } : {}),
+                ...(typeof body.refund_reference === 'string' ? { refundReference: body.refund_reference } : {}),
+                ...paymentWindow(body),
                 raw: body,
             };
         },
@@ -1169,6 +1261,11 @@ export function createP2Flux(options) {
             // Read locally first: an event for somebody else's setup costs no API call.
             if (salt.toLowerCase() !== expect.salt.toLowerCase())
                 return no('NOT_YOUR_SETUP');
+            /* A second subscription of one direct Tron setup (H): signed by P2Flux, so `duplicate_of` is the API's word (no status call needed). Not
+             * confirmed - no capability handed over, nothing to activate - but named, so the first payment gets refunded. */
+            if (typeof data.duplicate_of === 'string') {
+                return { ...no('DUPLICATE_SETUP_USE'), subscriptionId: data.subscription_id.toLowerCase(), duplicateOf: data.duplicate_of.toLowerCase(), payer: typeof data.payer === 'string' ? (tron ? data.payer : data.payer.toLowerCase()) : '', network: tron ? 'tron' : 'base' };
+            }
             // The reference is the API's own token: what IT says the terms are is what a charge will collect.
             let terms;
             try {
@@ -1237,6 +1334,7 @@ export function createP2Flux(options) {
                     expiresAt: inside.expires_at,
                     typedData: (body.typed_data ?? {}),
                     network: 'tron',
+                    ...(body.used && typeof body.used === 'object' ? { used: { subscriptionId: body.used.subscription_id, state: body.used.state } } : {}),
                     raw: body,
                 };
             }
@@ -1364,8 +1462,46 @@ export function createP2Flux(options) {
                 ...(typeof body.subscription === 'string' ? { subscription: body.subscription } : {}),
                 ...(typeof body.next_charge_at === 'number' ? { nextChargeAt: body.next_charge_at } : {}),
                 ...refEcho(body),
+                ...(typeof body.duplicate_of === 'string' ? { duplicateOf: body.duplicate_of } : {}),
                 raw: body,
             };
+        },
+        /**
+         * Tron: what became of a direct subscription setup, by its setup token - read only, no merchant token needed,
+         * also after the token expired. For a cron that missed `subscription.created` (closed tab, site down): mark the
+         * signup paid only when `subscribed` (period 0 paid AND confirmed) and NOT `duplicateOf`; take period 0 from
+         * `firstCharge`. It never returns the capability: get that with `redeliverSubscriptionCreated` or
+         * `subscriptionRegistered` (merchant token). `duplicates`: other subscriptions of the same setup - refund their
+         * first payment by hand; never activate them. `payer` only with a merchant token (or partner key). Records are
+         * kept 7 days unpaid, 30 days after you fetched an active one (else until its terms end); then `state: 'unknown'`.
+         */
+        async subscriptionBySetup(setup) {
+            if (!tronToken(setup))
+                throw new TypeError('subscriptionBySetup is a Tron call: pass a Tron setup token (p2tsetup1.)');
+            const body = await tronPostOrThrow('/v1/subscriptions/by-setup', { setup });
+            return {
+                network: 'tron',
+                subscribed: body.subscribed === true,
+                state: body.state,
+                ...setupSubscriptionOf(body),
+                ...(Array.isArray(body.duplicates) ? { duplicates: body.duplicates.map((d) => ({ subscriptionId: d.subscription_id, state: d.state, ...setupSubscriptionOf(d) })) } : {}),
+                ...refEcho(body),
+                setupExpiresAt: body.setup_expires_at,
+                raw: body,
+            };
+        },
+        /**
+         * Tron: send the setup's `subscription.created` again - the SAME event (same id, same subscription, same
+         * capability), also after its retries ran out; never a new subscription. Needs this client's merchant token for
+         * the receiving wallet (or a partner key). Refused: EXCHANGE_NOT_SELLER (reason MERCHANT_TOKEN_REQUIRED),
+         * PERMISSION_NOT_FOUND (reason NOT_SUBSCRIBED: nothing paid and confirmed yet), INVALID_REQUEST (reason
+         * NO_NOTIFY_URL), RATE_LIMITED (3 an hour per subscription). Answer it with `handleSubscriptionCreated`.
+         */
+        async redeliverSubscriptionCreated(setup) {
+            if (!tronToken(setup))
+                throw new TypeError('redeliverSubscriptionCreated is a Tron call: pass a Tron setup token (p2tsetup1.)');
+            const body = await tronPostOrThrow('/v1/subscriptions/redeliver', { setup });
+            return { network: 'tron', subscriptionId: body.subscription_id, eventId: body.event_id, queued: body.queued === true, raw: body };
         },
         /**
          * The Tron API itself, for what this client does not wrap: `post(path, body)` answers the body or throws
@@ -1404,6 +1540,7 @@ export function createP2Flux(options) {
                 ...(terms.merchantRef === undefined ? {} : { merchant_ref: terms.merchantRef }),
                 ...(terms.confirmation === undefined ? {} : { confirmation: terms.confirmation }),
                 ...(terms.tronRecipient === undefined ? {} : { tron_recipient: terms.tronRecipient }),
+                ...(terms.notifyDuplicates === undefined ? {} : { notify_duplicates: terms.notifyDuplicates }),
             });
             return {
                 ...linkTerms(body),
@@ -1411,6 +1548,7 @@ export function createP2Flux(options) {
                 manage: body.manage,
                 ...(body.notify_url ? { notifyUrl: body.notify_url } : {}),
                 ...(body.checkout_url ? { checkoutUrl: body.checkout_url } : {}),
+                ...(body.notify_duplicates === true ? { notifyDuplicates: true } : {}),
                 raw: body,
             };
         },
@@ -1547,9 +1685,9 @@ export function createP2Flux(options) {
             if (tronToken(intent)) {
                 const v = await client.verifyPayment(intent, '');
                 if (v.valid)
-                    return { found: true, txHash: v.txHash, valid: true, action: 'SUCCESS', amount: v.amount, ...merchantRefOf(v.raw), network: v.network, ...(v.txId ? { txId: v.txId } : {}), raw: v.raw };
+                    return { found: true, txHash: v.txHash, valid: true, action: 'SUCCESS', amount: v.amount, ...merchantRefOf(v.raw), network: v.network, ...(v.txId ? { txId: v.txId } : {}), ...orderPayments(v.raw), raw: v.raw };
                 // Settling is found, as Base answers it (PAYMENT_CONFIRMING: ask again); Tron names no transaction yet then.
-                return { found: v.code === 'PAYMENT_CONFIRMING', valid: false, status: v.code, action: v.action, network: v.network, ...(v.status ? { orderStatus: v.status } : {}), raw: v.raw };
+                return { found: v.code === 'PAYMENT_CONFIRMING', valid: false, status: v.code, action: v.action, network: v.network, ...(v.status ? { orderStatus: v.status } : {}), ...paymentWindow(v.raw), raw: v.raw };
             }
             const { httpStatus, body } = await post('/v1/payments/recover', { intent });
             const status = (body.code ?? body.error ?? undefined);
@@ -1569,6 +1707,7 @@ export function createP2Flux(options) {
                 ...merchantRefOf(body),
                 network: networkOf(body, false),
                 ...txIdOf(body, networkOf(body, false)),
+                ...orderPayments(body),
                 raw: body,
             };
         },
@@ -1728,10 +1867,16 @@ export function createP2Flux(options) {
          * The maximum is the commercial amount the buyer actually paid, so a full refund means the
          * merchant absorbs the original P2Flux fee.
          *
-         * **P2Flux keeps no refund history.** It cannot tell you whether this payment was already
-         * refunded, and calling this twice will happily prepare two valid refunds. Enforcing one refund
-         * per payment is your integration's job, and the safe place to do it is BEFORE this call:
-         * reserve the order row atomically, then prepare.
+         * **One open refund per payment** (APIs from Dec 2026): while one is open, the same amount answers the
+         * SAME refund token, and another amount throws `REFUND_IN_PROGRESS` (action WAIT) - read its terms with
+         * `refundInProgress(err)` and show them, never retry blindly. That guards one open refund, not your
+         * history: older APIs prepare a second refund happily, and a transfer sent outside P2Flux cannot be
+         * stopped. Keep one refund per payment in your own records too - reserve the order row atomically, then
+         * prepare. The hosted refund page reserves the refund right before the wallet sends (`/v1/refunds/reserve`,
+         * the page's own call: nothing for your server to do).
+         *
+         * `{ intent, refundReference }` names one payment of a dual order (its Tron payment, or a duplicate) by
+         * the `refundReference` verify/recover gave it.
          */
         async prepareRefund(original, amountUnits) {
             const tron = tronOriginal(original);
@@ -1756,6 +1901,7 @@ export function createP2Flux(options) {
                     : {}),
                 ...(typeof body.refunded_units === 'string' ? { refundedUnits: body.refunded_units } : {}),
                 ...(typeof body.checkout_url === 'string' ? { checkoutUrl: body.checkout_url } : {}),
+                ...(typeof body.refund_reference === 'string' ? { refundReference: body.refund_reference } : {}),
                 raw: body,
             };
         },
@@ -1781,7 +1927,8 @@ export function createP2Flux(options) {
                 : await post('/v1/refunds/verify', {
                     ...refundBody(original),
                     refund_amount: amountUnits,
-                    refund_tx_hash: refundTxHash,
+                    // A Tron refund's id without 0x (a dual order's Tron payment refunded by reference): Base needs the 0x.
+                    refund_tx_hash: 'refundReference' in original && /^[0-9a-fA-F]{64}$/.test(refundTxHash) ? `0x${refundTxHash}` : refundTxHash,
                 });
             // Tron answers a refund still settling as `CONFIRMING`: the same state as Base's REFUND_CONFIRMING.
             const status = (tron && body.status === 'CONFIRMING' ? 'REFUND_CONFIRMING' : (body.status ?? body.error ?? 'INTERNAL_ERROR'));
@@ -1808,6 +1955,7 @@ export function createP2Flux(options) {
                 ...txIdOf(body, networkOf(body, tron), 'refund_tx_hash', 'refund_tx_id'),
                 ...(typeof body.refunded_units === 'string' ? { refundedUnits: body.refunded_units } : {}),
                 ...(body.refund_state === 'refunded' || body.refund_state === 'partially_refunded' ? { refundState: body.refund_state } : {}),
+                ...(typeof body.refund_reference === 'string' ? { refundReference: body.refund_reference } : {}),
                 raw: body,
             };
         },
@@ -1886,6 +2034,8 @@ export function createP2Flux(options) {
          *   access up to there (idempotent on `dedupeKey`), never "one more period per event".
          * - `subscription.updated` confirmed: apply `subscriber.state` as it is now (no `dedupeKey`: setting a
          *   state twice is harmless, skipping one is not).
+         * - `payment.duplicate` is NEVER confirmed (reason DUPLICATE_PAYMENT): a second payment of a paid order. With
+         *   `duplicate` (checked with the API): record it once, on `duplicate.refundReference`, as a refund due.
          *
          * Answer the POST with a 2xx when this returns. It THROWS when the answer is not final yet (a payment
          * still confirming, the API busy or unreachable): answer with a 5xx then, and P2Flux sends it again.
@@ -2056,6 +2206,36 @@ export function createP2Flux(options) {
                 if (period !== subscriber.lastPeriod)
                     return no(period < subscriber.lastPeriod ? 'NOT_CURRENT' : 'NOT_CHARGED', { subscriber });
                 return { confirmed: true, eventId, type, dedupeKey: `${lower(subscriber.subscriptionId)}:${subscriber.lastPeriod}`, subscriber };
+            }
+            /*
+             * `payment.duplicate` (opt-in `notifyDuplicates`): another final payment of an order that is already paid. NEVER a
+             * payment: never confirmed, nothing to fulfil. For an intent the API is asked again (recoverPayment) and the
+             * duplicate is returned only when its answer lists that same transaction - money to refund by its refund
+             * reference. A link's duplicate is a hint (its view has no duplicates list): reconcile with paymentLinkStatus.
+             */
+            if (type === 'payment.duplicate') {
+                const tx = data.tx_hash ?? data.tx_id;
+                if (typeof data.intent === 'string' && typeof tx === 'string') {
+                    const intent = data.intent;
+                    if (!ours(data.reference) || !ours(intentReference(intent)))
+                        return no('NOT_YOUR_ORDER');
+                    const recovered = await asked(() => client.recoverPayment(intent));
+                    if ('confirmed' in recovered)
+                        return recovered;
+                    const duplicate = recovered.duplicates?.find((d) => sameTx(d.txId, tx));
+                    if (duplicate)
+                        return no('DUPLICATE_PAYMENT', { duplicate });
+                    // The other network could not be read just now: thrown, so the endpoint answers 5xx and it comes again.
+                    if (recovered.duplicatesIncomplete)
+                        throw new P2FluxError('RPC_ERROR', 'RETRY_LATER', recovered.raw);
+                    return no('NOT_FOUND');
+                }
+                if (typeof data.link_id === 'string' && typeof tx === 'string') {
+                    if (!expect.linkId || lower(data.link_id) !== lower(expect.linkId))
+                        return no('NOT_YOUR_ORDER');
+                    return no('DUPLICATE_PAYMENT', { detail: 'A second payment through your link: never fulfil for it. Answer 2xx: it is money to refund (the event names its network, transaction and refund_reference); reconcile with paymentLinkStatus({ manage }).' });
+                }
+                return no('MALFORMED');
             }
             return no('UNKNOWN_EVENT');
         },
