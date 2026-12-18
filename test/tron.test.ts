@@ -655,6 +655,11 @@ test('createPaymentLink: a dual subscription link sends tron_recipient and singl
   assert.deepEqual([(calls[0]!.body as Record<string, unknown>).tron_recipient, (calls[0]!.body as Record<string, unknown>).single], [TRON, true])
   assert.equal(made.raw.single, true)
   await assert.rejects(client.createPaymentLink({ kind: 'subscription', recipient: TRON, amount: '10', period: 2592000, single: true }), (e: { raw: { reason: string } }) => e.raw.reason === 'BASE_ONLY_OPTION')
+  // A public dual link is asked for with dual: true (explicit opt-in, core review 1 L2); never sent when not given.
+  await client.createPaymentLink({ kind: 'subscription', recipient: '0x' + 'ab'.repeat(20), amount: '10', period: 2592000, tronRecipient: TRON, dual: true })
+  assert.equal((calls[1]!.body as Record<string, unknown>).dual, true)
+  assert.equal('dual' in (calls[0]!.body as Record<string, unknown>), false)
+  await assert.rejects(client.createPaymentLink({ kind: 'subscription', recipient: TRON, amount: '10', period: 2592000, dual: true }), (e: { raw: { reason: string } }) => e.raw.reason === 'BASE_ONLY_OPTION')
 })
 
 test('paymentLinkStatus: a dual subscription link names each subscriber\'s network', async () => {
