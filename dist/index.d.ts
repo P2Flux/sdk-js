@@ -810,6 +810,15 @@ export type SubscriptionTerms = {
     returnUrl?: string;
     /** Optional: 2 uses RecurringV2 (renewal fee from the fee registry, at least 1 USDC per period). Omit for v1. */
     contractVersion?: ContractVersion;
+    /**
+     * Optional, with a `0x` recipient (P2F-DUAL-SUB-001, where the API has it on): your USDT wallet on Tron as well. ONE setup
+     * and ONE Subscribe button: the buyer's wallet in the hosted checkout decides - an EVM wallet subscribes in USDC on Base,
+     * TronLink alone in USDT on Tron, at the same price; renewals stay on that network. Refused when the Tron side would
+     * refuse these terms (`raw.reason` TRON_SIDE_REFUSED: at least 1 USDT, its period limits) - send it again without it for
+     * a Base-only setup. A Tron signup's first period is paid at signup: never charge period 0 of a `network: 'tron'`
+     * subscription. Pass the same wallet as `tronRecipient` to `handleSubscriptionCreated`.
+     */
+    tronRecipient?: string;
 };
 export type SubscriptionSetup = {
     /** Signed setup token. Put it in the checkout link fragment: `#/subscribe/<setup_token>`. */
@@ -836,6 +845,8 @@ export type SubscriptionSetup = {
     feeBps?: number;
     pendingChange?: PendingFeeChange;
     pendingChanges?: PendingFeeChange[];
+    /** P2F-DUAL-SUB-001: the Tron wallet of a dual setup, as the API stored it. */
+    tronRecipient?: string;
     network?: Network;
     raw: Record<string, unknown>;
 };
@@ -1422,7 +1433,8 @@ export declare function createP2Flux(options: P2FluxOptions): {
      */
     handleSubscriptionCreated(rawBody: string, signature: string, expect: {
         salt: string;
-        recipient?: string;
+        recipient?: string; /** A dual setup's Tron wallet (createSubscription `tronRecipient`): a Tron signup is checked against it. */
+        tronRecipient?: string;
         amountUnits?: string;
         period?: number;
     } & VerifyWebhookOptions): Promise<SubscriptionCreatedResult>;

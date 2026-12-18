@@ -1188,7 +1188,7 @@ export function createP2Flux(options) {
             // A `T...` recipient: a subscription on Tron, renewed on Tron (no cross-network subscriptions).
             const tron = TRON_ADDRESS.test(terms.recipient);
             if (tron)
-                refuseOnTron({ allowance: terms.allowance, returnUrl: terms.returnUrl, contractVersion: terms.contractVersion });
+                refuseOnTron({ allowance: terms.allowance, returnUrl: terms.returnUrl, contractVersion: terms.contractVersion, tronRecipient: terms.tronRecipient });
             const body = await api(tron).postOrThrow('/v1/subscriptions', {
                 recipient: terms.recipient,
                 amount: terms.amount,
@@ -1199,6 +1199,7 @@ export function createP2Flux(options) {
                 ...(terms.notifyUrl === undefined ? {} : { notify_url: terms.notifyUrl }),
                 ...(terms.returnUrl === undefined ? {} : { return_url: terms.returnUrl }),
                 ...(terms.contractVersion === undefined ? {} : { contract_version: terms.contractVersion }),
+                ...(terms.tronRecipient === undefined ? {} : { tron_recipient: terms.tronRecipient }),
             });
             /* Tron answers `setup` (not `setup_token`) and states the chain and salt only inside it. The salt is
              * what ties a `subscription.created` event to this setup (`handleSubscriptionCreated`). */
@@ -1218,6 +1219,7 @@ export function createP2Flux(options) {
                 ...v2Echo(body),
                 ...(typeof body.fee_bps === 'number' ? { feeBps: body.fee_bps } : {}),
                 ...pendingOf(body),
+                ...(typeof body.tron_recipient === 'string' ? { tronRecipient: body.tron_recipient } : {}),
                 network: networkOf(body, tron),
                 raw: body,
             };
@@ -1280,7 +1282,10 @@ export function createP2Flux(options) {
              * trusted only once the Tron API accepted that capability as its own (the status call below). */
             const tron = tronToken(data.subscription);
             const capability = tron ? tokenPayload(data.subscription) : {};
-            const salt = tron ? capability.salt : data.salt;
+            /* P2F-DUAL-SUB-001: the Tron signup of a dual Base setup. Its Tron salt is derived from the Base salt (the one you
+             * stored), so the capability itself proves which Base setup it came from - checked here, not taken from the event. */
+            const dualSalt = tron && /^\d{1,78}$/.test(expect.salt) ? keccak256(new TextEncoder().encode(`p2flux.dual-sub.tron:${expect.salt}`)) : null;
+            const salt = tron ? (dualSalt !== null && typeof capability.salt === 'string' && capability.salt.toLowerCase() === dualSalt ? expect.salt : capability.salt) : data.salt;
             if (typeof data.subscription !== 'string' || typeof data.subscription_id !== 'string' || typeof salt !== 'string')
                 return no('MALFORMED');
             // Read locally first: an event for somebody else's setup costs no API call.
@@ -1305,10 +1310,12 @@ export function createP2Flux(options) {
                     return no(err.status);
                 throw err;
             }
-            if (String(terms.salt ?? '').toLowerCase() !== expect.salt.toLowerCase())
+            if (String(terms.salt ?? '').toLowerCase() !== (dualSalt ?? expect.salt).toLowerCase())
                 return no('NOT_YOUR_SETUP');
             const same = (key, want) => want === undefined || String(terms[key] ?? '').toLowerCase() === String(want).toLowerCase();
-            if (!same('recipient', expect.recipient) || !same('amount_units', expect.amountUnits) || !same('period', expect.period))
+            // A Tron signup of a dual setup is paid to your Tron wallet: checked against `tronRecipient` (exactly: base58 is case-sensitive).
+            const recipientOk = dualSalt !== null ? expect.tronRecipient === undefined || String(terms.recipient ?? '') === expect.tronRecipient : same('recipient', expect.recipient);
+            if (!recipientOk || !same('amount_units', expect.amountUnits) || !same('period', expect.period))
                 return no('TERMS_MISMATCH');
             const id = data.subscription_id.toLowerCase();
             return {

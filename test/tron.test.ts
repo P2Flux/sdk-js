@@ -616,3 +616,34 @@ test('PHP parity: tron.post takes an API path only', async () => {
   await p2flux(impl).tron.post('/v1/subscriptions/finalize', {})
   assert.equal(calls[0]!.url, 'https://api-test.p2flux.com/tron/v1/subscriptions/finalize')
 })
+
+// --- P2F-DUAL-SUB-001: one Base setup with the merchant's Tron wallet ---------------------------------------------
+
+test('createSubscription: tronRecipient with a 0x recipient goes to the Base API as tron_recipient; with a T recipient it is refused locally', async () => {
+  const { impl, calls } = api({ '/v1/subscriptions': [200, { setup_token: 'p2setup2.k.x.y', expires_at: 1, chain_id: 84532, contract: '0x' + '11'.repeat(20), amount: '10.000000', salt: '123', tron_recipient: TRON }] })
+  const client = p2flux(impl)
+  const s = await client.createSubscription({ recipient: '0x' + 'ab'.repeat(20), amount: '10', period: 2592000, tronRecipient: TRON })
+  assert.equal(calls[0]!.url, 'https://api-test.p2flux.com/v1/subscriptions')
+  assert.equal((calls[0]!.body as Record<string, unknown>).tron_recipient, TRON)
+  assert.equal(s.tronRecipient, TRON)
+  await assert.rejects(client.createSubscription({ recipient: TRON, amount: '10', period: 2592000, tronRecipient: TRON }), (e: { raw: { reason: string } }) => e.raw.reason === 'BASE_ONLY_OPTION')
+  assert.equal(calls.length, 1, 'nothing sent for the refused one')
+})
+
+test('handleSubscriptionCreated: the Tron signup of a dual setup is matched by the Base salt through its derived Tron salt, and checked against tronRecipient', async () => {
+  const { keccak256 } = await import('../src/keccak.js')
+  const baseSalt = '987654321987654321'
+  const tronSalt = keccak256(new TextEncoder().encode(`p2flux.dual-sub.tron:${baseSalt}`))
+  const event = (salt: string) => JSON.stringify({ id: '0x' + '78'.repeat(32), type: 'subscription.created', data: { network: 'tron', subscription: tok('p2ts1', { salt, amount: '10000000', period: 2592000 }), subscription_id: '0x' + 'ab'.repeat(32), payer: TRON, recipient: TRON, amount_units: '10000000', period: 2592000, setup_salt: baseSalt } })
+  const { impl, calls } = api({ '/v1/subscriptions/status': [200, { network: 'tron', subscription_id: '0xab', recipient: TRON }] })
+  const client = p2flux(impl)
+  const body = event(tronSalt)
+  const r = await client.handleSubscriptionCreated(body, signed(body), { salt: baseSalt, recipient: '0x' + 'ab'.repeat(20), tronRecipient: TRON, amountUnits: '10000000', period: 2592000, keys: KEYS, now: T })
+  assert.equal(r.confirmed, true, JSON.stringify(r))
+  assert.equal(r.network, 'tron')
+  // `setup_salt` alone proves nothing: a capability whose salt is not derived from YOUR Base salt is somebody else's.
+  const forged = event('0x' + '22'.repeat(32))
+  assert.equal((await client.handleSubscriptionCreated(forged, signed(forged), { salt: baseSalt, keys: KEYS, now: T })).reason, 'NOT_YOUR_SETUP')
+  assert.equal(calls.length, 1)
+  assert.equal((await client.handleSubscriptionCreated(body, signed(body), { salt: baseSalt, tronRecipient: 'TJRabPrwbZy45sbavfcjinPJC18kjpRTv8', keys: KEYS, now: T })).reason, 'TERMS_MISMATCH')
+})

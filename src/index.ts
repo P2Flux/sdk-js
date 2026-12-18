@@ -1012,6 +1012,15 @@ export type SubscriptionTerms = {
   returnUrl?: string
   /** Optional: 2 uses RecurringV2 (renewal fee from the fee registry, at least 1 USDC per period). Omit for v1. */
   contractVersion?: ContractVersion
+  /**
+   * Optional, with a `0x` recipient (P2F-DUAL-SUB-001, where the API has it on): your USDT wallet on Tron as well. ONE setup
+   * and ONE Subscribe button: the buyer's wallet in the hosted checkout decides - an EVM wallet subscribes in USDC on Base,
+   * TronLink alone in USDT on Tron, at the same price; renewals stay on that network. Refused when the Tron side would
+   * refuse these terms (`raw.reason` TRON_SIDE_REFUSED: at least 1 USDT, its period limits) - send it again without it for
+   * a Base-only setup. A Tron signup's first period is paid at signup: never charge period 0 of a `network: 'tron'`
+   * subscription. Pass the same wallet as `tronRecipient` to `handleSubscriptionCreated`.
+   */
+  tronRecipient?: string
 }
 
 export type SubscriptionSetup = {
@@ -1039,6 +1048,8 @@ export type SubscriptionSetup = {
   feeBps?: number
   pendingChange?: PendingFeeChange
   pendingChanges?: PendingFeeChange[]
+  /** P2F-DUAL-SUB-001: the Tron wallet of a dual setup, as the API stored it. */
+  tronRecipient?: string
   network?: Network
   raw: Record<string, unknown>
 }
@@ -2610,7 +2621,7 @@ export function createP2Flux(options: P2FluxOptions) {
     async createSubscription(terms: SubscriptionTerms): Promise<SubscriptionSetup> {
       // A `T...` recipient: a subscription on Tron, renewed on Tron (no cross-network subscriptions).
       const tron = TRON_ADDRESS.test(terms.recipient)
-      if (tron) refuseOnTron({ allowance: terms.allowance, returnUrl: terms.returnUrl, contractVersion: terms.contractVersion })
+      if (tron) refuseOnTron({ allowance: terms.allowance, returnUrl: terms.returnUrl, contractVersion: terms.contractVersion, tronRecipient: terms.tronRecipient })
       const body = await api(tron).postOrThrow('/v1/subscriptions', {
         recipient: terms.recipient,
         amount: terms.amount,
@@ -2621,6 +2632,7 @@ export function createP2Flux(options: P2FluxOptions) {
         ...(terms.notifyUrl === undefined ? {} : { notify_url: terms.notifyUrl }),
         ...(terms.returnUrl === undefined ? {} : { return_url: terms.returnUrl }),
         ...(terms.contractVersion === undefined ? {} : { contract_version: terms.contractVersion }),
+        ...(terms.tronRecipient === undefined ? {} : { tron_recipient: terms.tronRecipient }),
       })
       /* Tron answers `setup` (not `setup_token`) and states the chain and salt only inside it. The salt is
        * what ties a `subscription.created` event to this setup (`handleSubscriptionCreated`). */
@@ -2640,6 +2652,7 @@ export function createP2Flux(options: P2FluxOptions) {
         ...v2Echo(body),
         ...(typeof body.fee_bps === 'number' ? { feeBps: body.fee_bps } : {}),
         ...pendingOf(body),
+        ...(typeof body.tron_recipient === 'string' ? { tronRecipient: body.tron_recipient } : {}),
         network: networkOf(body, tron),
         raw: body,
       }
@@ -2665,7 +2678,7 @@ export function createP2Flux(options: P2FluxOptions) {
     async handleSubscriptionCreated(
       rawBody: string,
       signature: string,
-      expect: { salt: string; recipient?: string; amountUnits?: string; period?: number } & VerifyWebhookOptions,
+      expect: { salt: string; recipient?: string; /** A dual setup's Tron wallet (createSubscription `tronRecipient`): a Tron signup is checked against it. */ tronRecipient?: string; amountUnits?: string; period?: number } & VerifyWebhookOptions,
     ): Promise<SubscriptionCreatedResult> {
       /* Base salts are decimal; Tron salts are 32 bytes of hex, accepted only for a Tron event (its capability is
        * `p2ts1`), so a Base call with a hex salt throws exactly as before. Read unverified, only to pick the rule. */
@@ -2700,7 +2713,10 @@ export function createP2Flux(options: P2FluxOptions) {
        * trusted only once the Tron API accepted that capability as its own (the status call below). */
       const tron = tronToken(data.subscription)
       const capability = tron ? tokenPayload(data.subscription as string) : {}
-      const salt = tron ? capability.salt : data.salt
+      /* P2F-DUAL-SUB-001: the Tron signup of a dual Base setup. Its Tron salt is derived from the Base salt (the one you
+       * stored), so the capability itself proves which Base setup it came from - checked here, not taken from the event. */
+      const dualSalt = tron && /^\d{1,78}$/.test(expect.salt) ? keccak256(new TextEncoder().encode(`p2flux.dual-sub.tron:${expect.salt}`)) : null
+      const salt = tron ? (dualSalt !== null && typeof capability.salt === 'string' && capability.salt.toLowerCase() === dualSalt ? expect.salt : capability.salt) : data.salt
       if (typeof data.subscription !== 'string' || typeof data.subscription_id !== 'string' || typeof salt !== 'string') return no('MALFORMED')
       // Read locally first: an event for somebody else's setup costs no API call.
       if (salt.toLowerCase() !== expect.salt.toLowerCase()) return no('NOT_YOUR_SETUP')
@@ -2721,9 +2737,11 @@ export function createP2Flux(options: P2FluxOptions) {
         if (err instanceof P2FluxError && err.action === 'INVALID_REQUEST') return no(err.status)
         throw err
       }
-      if (String(terms.salt ?? '').toLowerCase() !== expect.salt.toLowerCase()) return no('NOT_YOUR_SETUP')
+      if (String(terms.salt ?? '').toLowerCase() !== (dualSalt ?? expect.salt).toLowerCase()) return no('NOT_YOUR_SETUP')
       const same = (key: string, want: unknown) => want === undefined || String(terms[key] ?? '').toLowerCase() === String(want).toLowerCase()
-      if (!same('recipient', expect.recipient) || !same('amount_units', expect.amountUnits) || !same('period', expect.period)) return no('TERMS_MISMATCH')
+      // A Tron signup of a dual setup is paid to your Tron wallet: checked against `tronRecipient` (exactly: base58 is case-sensitive).
+      const recipientOk = dualSalt !== null ? expect.tronRecipient === undefined || String(terms.recipient ?? '') === expect.tronRecipient : same('recipient', expect.recipient)
+      if (!recipientOk || !same('amount_units', expect.amountUnits) || !same('period', expect.period)) return no('TERMS_MISMATCH')
       const id = data.subscription_id.toLowerCase()
       return {
         confirmed: true,
