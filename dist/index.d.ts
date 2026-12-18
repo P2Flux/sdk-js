@@ -1172,6 +1172,8 @@ export type PaymentLinkSubscriber = {
     lastTx?: string;
     nextAttemptAt?: number;
     lastCode?: string;
+    /** A dual subscription link's subscriber: the network it subscribed on (P2F-DUAL-SUB-001). Absent on other links. */
+    network?: Network;
 };
 export type PaymentLinkStatus = PaymentLinkTermsView & {
     state: 'open' | 'expired';

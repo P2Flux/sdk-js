@@ -1537,6 +1537,8 @@ export type PaymentLinkSubscriber = {
   lastTx?: string
   nextAttemptAt?: number
   lastCode?: string
+  /** A dual subscription link's subscriber: the network it subscribed on (P2F-DUAL-SUB-001). Absent on other links. */
+  network?: Network
 }
 
 export type PaymentLinkStatus = PaymentLinkTermsView & {
@@ -3106,6 +3108,7 @@ export function createP2Flux(options: P2FluxOptions) {
                 ...(s.last_tx ? { lastTx: s.last_tx as string } : {}),
                 ...(s.next_attempt_at ? { nextAttemptAt: s.next_attempt_at as number } : {}),
                 ...(s.last_code ? { lastCode: s.last_code as string } : {}),
+                ...(s.network === 'base' || s.network === 'tron' ? { network: s.network } : {}),
               })),
             }
           : {}),

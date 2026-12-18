@@ -1640,6 +1640,7 @@ export function createP2Flux(options) {
                             ...(s.last_tx ? { lastTx: s.last_tx } : {}),
                             ...(s.next_attempt_at ? { nextAttemptAt: s.next_attempt_at } : {}),
                             ...(s.last_code ? { lastCode: s.last_code } : {}),
+                            ...(s.network === 'base' || s.network === 'tron' ? { network: s.network } : {}),
                         })),
                     }
                     : {}),

@@ -656,3 +656,9 @@ test('createPaymentLink: a dual subscription link sends tron_recipient and singl
   assert.equal(made.raw.single, true)
   await assert.rejects(client.createPaymentLink({ kind: 'subscription', recipient: TRON, amount: '10', period: 2592000, single: true }), (e: { raw: { reason: string } }) => e.raw.reason === 'BASE_ONLY_OPTION')
 })
+
+test('paymentLinkStatus: a dual subscription link names each subscriber\'s network', async () => {
+  const { impl } = api({ '/v1/links/status': [200, { kind: 'subscription', id: '0x' + '12'.repeat(16), subscribers: [{ subscription_id: '0x' + '01'.repeat(32), payer: TRON, state: 'active', started_at: 1, last_period: 0, network: 'tron' }, { subscription_id: '0x' + '02'.repeat(32), payer: '0x' + 'ab'.repeat(20), state: 'active', started_at: 1, last_period: 0 }] }] })
+  const st = await p2flux(impl).paymentLinkStatus({ manage: 'p2lm1.a.b.c' })
+  assert.deepEqual(st.subscribers!.map((x) => x.network), ['tron', undefined])
+})
