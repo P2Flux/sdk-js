@@ -1396,10 +1396,20 @@ export type PaymentLinkTerms = {
   merchantRef?: string
   /** `once` and `reusable` links: as `PaymentTerms.confirmation`. Not for subscriptions (renewals always wait for the safe block). */
   confirmation?: ConfirmationLevel
-  /** As `PaymentTerms.tronRecipient`: a Base link that also takes USDT on Tron. A `T...` `recipient` makes a Tron-only link. */
+  /**
+   * As `PaymentTerms.tronRecipient`: a Base link that also takes USDT on Tron. A `T...` `recipient` makes a Tron-only link.
+   * On a `subscription` link (P2F-DUAL-SUB-001, where the API has dual subscriptions on): the buyer's wallet picks USDC on
+   * Base or USDT on Tron, renewals stay there; this link's `manage` token lists, stops and collects its Tron subscribers
+   * too (`network: 'tron'` in `raw`).
+   */
   tronRecipient?: string
   /** As `PaymentTerms.notifyDuplicates`, for every payment through the link (with `notifyUrl` and a second wallet). */
   notifyDuplicates?: boolean
+  /**
+   * A dual subscription link (`tronRecipient`) for ONE subscriber in total - a billing panel's own service: the network
+   * and the wallet are locked right before the buyer signs; any other wallet or network is refused.
+   */
+  single?: boolean
 }
 
 /** A link's terms, as the API states them. */
@@ -3015,7 +3025,7 @@ export function createP2Flux(options: P2FluxOptions) {
      */
     async createPaymentLink(terms: PaymentLinkTerms): Promise<PaymentLink> {
       const tron = TRON_ADDRESS.test(terms.recipient)
-      if (tron) refuseOnTron({ gasPaymentMode: terms.gasPaymentMode, privatePayment: terms.privatePayment, confirmation: terms.confirmation, tronRecipient: terms.tronRecipient })
+      if (tron) refuseOnTron({ gasPaymentMode: terms.gasPaymentMode, privatePayment: terms.privatePayment, confirmation: terms.confirmation, tronRecipient: terms.tronRecipient, single: terms.single })
       const body = await api(tron).postOrThrow('/v1/links', {
         kind: terms.kind,
         recipient: terms.recipient,
@@ -3033,6 +3043,7 @@ export function createP2Flux(options: P2FluxOptions) {
         ...(terms.confirmation === undefined ? {} : { confirmation: terms.confirmation }),
         ...(terms.tronRecipient === undefined ? {} : { tron_recipient: terms.tronRecipient }),
         ...(terms.notifyDuplicates === undefined ? {} : { notify_duplicates: terms.notifyDuplicates }),
+        ...(terms.single === undefined ? {} : { single: terms.single }),
       })
       return {
         ...linkTerms(body),

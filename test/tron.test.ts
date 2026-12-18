@@ -647,3 +647,12 @@ test('handleSubscriptionCreated: the Tron signup of a dual setup is matched by t
   assert.equal(calls.length, 1)
   assert.equal((await client.handleSubscriptionCreated(body, signed(body), { salt: baseSalt, tronRecipient: 'TJRabPrwbZy45sbavfcjinPJC18kjpRTv8', keys: KEYS, now: T })).reason, 'TERMS_MISMATCH')
 })
+
+test('createPaymentLink: a dual subscription link sends tron_recipient and single to the Base API; single with a T recipient is refused locally', async () => {
+  const { impl, calls } = api({ '/v1/links': [200, { kind: 'subscription', id: '0x' + '12'.repeat(16), link: 'p2l1.a.b.c', manage: 'p2lm1.a.b.c', dual: true, single: true }] })
+  const client = p2flux(impl)
+  const made = await client.createPaymentLink({ kind: 'subscription', recipient: '0x' + 'ab'.repeat(20), amount: '10', period: 2592000, tronRecipient: TRON, single: true })
+  assert.deepEqual([(calls[0]!.body as Record<string, unknown>).tron_recipient, (calls[0]!.body as Record<string, unknown>).single], [TRON, true])
+  assert.equal(made.raw.single, true)
+  await assert.rejects(client.createPaymentLink({ kind: 'subscription', recipient: TRON, amount: '10', period: 2592000, single: true }), (e: { raw: { reason: string } }) => e.raw.reason === 'BASE_ONLY_OPTION')
+})
