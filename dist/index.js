@@ -1562,7 +1562,7 @@ export function createP2Flux(options) {
         async createPaymentLink(terms) {
             const tron = TRON_ADDRESS.test(terms.recipient);
             if (tron)
-                refuseOnTron({ gasPaymentMode: terms.gasPaymentMode, privatePayment: terms.privatePayment, confirmation: terms.confirmation, tronRecipient: terms.tronRecipient, single: terms.single });
+                refuseOnTron({ gasPaymentMode: terms.gasPaymentMode, privatePayment: terms.privatePayment, confirmation: terms.confirmation, tronRecipient: terms.tronRecipient, dual: terms.dual, single: terms.single });
             const body = await api(tron).postOrThrow('/v1/links', {
                 kind: terms.kind,
                 recipient: terms.recipient,
@@ -1580,6 +1580,7 @@ export function createP2Flux(options) {
                 ...(terms.confirmation === undefined ? {} : { confirmation: terms.confirmation }),
                 ...(terms.tronRecipient === undefined ? {} : { tron_recipient: terms.tronRecipient }),
                 ...(terms.notifyDuplicates === undefined ? {} : { notify_duplicates: terms.notifyDuplicates }),
+                ...(terms.dual === undefined ? {} : { dual: terms.dual }),
                 ...(terms.single === undefined ? {} : { single: terms.single }),
             });
             return {

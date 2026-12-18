@@ -1033,16 +1033,24 @@ export type PaymentLinkTerms = {
     confirmation?: ConfirmationLevel;
     /**
      * As `PaymentTerms.tronRecipient`: a Base link that also takes USDT on Tron. A `T...` `recipient` makes a Tron-only link.
-     * On a `subscription` link (P2F-DUAL-SUB-001, where the API has dual subscriptions on): the buyer's wallet picks USDC on
-     * Base or USDT on Tron, renewals stay there; this link's `manage` token lists, stops and collects its Tron subscribers
-     * too (`network: 'tron'` in `raw`).
+     * On a `subscription` link it changes nothing unless `dual` (or `single`) is set too.
      */
     tronRecipient?: string;
+    /**
+     * P2F-DUAL-SUB-001 (where the API has dual subscriptions on): a `subscription` link with `tronRecipient` on which the
+     * buyer's wallet picks USDC on Base or USDT on Tron, renewals staying there; this link's `manage` token lists, stops and
+     * collects its Tron subscribers too (`network: 'tron'` in `raw`). Opt-in: without it a subscription link's
+     * `tronRecipient` is signed in and unused, as before. "Collect now" for a Tron subscriber answers the Tron API's collect
+     * answer and refuses `merchantRef`; the link status is refused (RPC_ERROR, reason TRON_SIDE_UNAVAILABLE) while the Tron
+     * side cannot be read.
+     */
+    dual?: boolean;
     /** As `PaymentTerms.notifyDuplicates`, for every payment through the link (with `notifyUrl` and a second wallet). */
     notifyDuplicates?: boolean;
     /**
-     * A dual subscription link (`tronRecipient`) for ONE subscriber in total - a billing panel's own service: the network
-     * and the wallet are locked right before the buyer signs; any other wallet or network is refused.
+     * A dual subscription link (`tronRecipient`; implies `dual`) for ONE subscriber in total - a billing panel's own service:
+     * the network is locked right before the buyer signs, the first wallet whose signature is accepted takes the link for
+     * good; any other wallet or network is then refused.
      */
     single?: boolean;
 };
