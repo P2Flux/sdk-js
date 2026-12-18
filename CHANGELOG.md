@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (0.17.0 planned)
+## 0.17.0 - RELEASE-DAY
 
 ### Added
 
@@ -99,6 +99,13 @@
   `subscriptionRegistered` and `subscriptionBySetup`. The Tron reservation `release: true` is the hosted page's own
   call: documented, not wrapped. `subscriptionBySetup` / `redeliverSubscriptionCreated` stay Tron-only (Base has
   no such endpoints).
+- **Senior rounds 4 and 5 (core ade0738).** `PAYMENT_FEE_PENDING` (verify of a coin change delivery whose P2Flux fee
+  is not paid; `reason` `COIN_CHANGE_FEE_NOT_PAID`, `status` `possible`) maps to action `WAIT`: the money moved,
+  never ask the buyer to pay again (it was `RETRY_LATER` before). A duplicate's refund state: `refundedUnits` and
+  `refundState` (`not_refunded` / `partially_refunded` / `refunded`) on `duplicates[]` of verify/recover, and the
+  new `duplicates` list (`PaymentLinkDuplicate`, with `refundNeeded`) on a link's manage view. A Tron payment's
+  `blockNumber` is `"0"` (no Base block): order by time (`timestamp`, the Tron `payment.paid` event's `paid_at`).
+  All additive: answers without these fields read as before.
 
 ### Upgrade notes (Base merchants)
 

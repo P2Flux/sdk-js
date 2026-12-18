@@ -224,6 +224,8 @@ const ACTIONS = {
     // As the APIs map them: wait for the open refund (its terms are in `raw`); a used setup never becomes free again.
     REFUND_IN_PROGRESS: 'WAIT',
     SETUP_ALREADY_USED: 'INVALID_REQUEST',
+    // The money moved and waits on the seller's decision: never "pay again", never a failure.
+    PAYMENT_FEE_PENDING: 'WAIT',
 };
 const linkTerms = (b) => ({
     kind: b.kind,
@@ -368,6 +370,11 @@ const txIdOf = (body, network, hashKey = 'tx_hash', idKey = 'tx_id') => {
     const id = body[idKey] ?? body[hashKey];
     return typeof id === 'string' ? { txId: network === 'tron' ? bareTx(id) : id } : {};
 };
+/** `refunded_units` / `refund_state` of a duplicate (0.17+ API); nothing when absent or unknown. */
+const refundStateOf = (d) => ({
+    ...(typeof d.refunded_units === 'string' ? { refundedUnits: d.refunded_units } : {}),
+    ...(d.refund_state === 'not_refunded' || d.refund_state === 'partially_refunded' || d.refund_state === 'refunded' ? { refundState: d.refund_state } : {}),
+});
 /** `refund_reference`, `duplicates`, `duplicates_incomplete` of a dual order's verify/recover answer; nothing when absent. */
 const orderPayments = (b) => ({
     ...(typeof b.refund_reference === 'string' ? { refundReference: b.refund_reference } : {}),
@@ -381,6 +388,7 @@ const orderPayments = (b) => ({
                 at: d.at,
                 ...(typeof d.refund_reference === 'string' ? { refundReference: d.refund_reference } : {}),
                 ...(d.coin_change === true ? { coinChange: true } : {}),
+                ...refundStateOf(d),
             })),
         }
         : {}),
@@ -1608,6 +1616,9 @@ export function createP2Flux(options) {
                 ...(body.paid === undefined ? {} : { paid: body.paid }),
                 ...(body.payment ? { payment: linkPayment(body.payment) } : {}),
                 ...(body.payments ? { payments: body.payments.map(linkPayment) } : {}),
+                ...(Array.isArray(body.duplicates)
+                    ? { duplicates: body.duplicates.map((d) => ({ ...linkPayment(d), refundNeeded: d.refund_needed !== false, ...refundStateOf(d) })) }
+                    : {}),
                 ...(body.complete === undefined ? {} : { complete: body.complete }),
                 ...(body.subscribers
                     ? {

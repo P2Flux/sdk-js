@@ -149,6 +149,9 @@ export type ChargeStatus =
    * (another wallet signed it first; make a new setup). Tron, also after it ended: none (used), SETUP_RESERVED
    * (`retry_after`), FIRST_PAYMENT_SEEN (paid, being activated), RESERVATION_LAPSED. */
   | 'SETUP_ALREADY_USED'
+  /* verifyPayment: a coin change delivery whose P2Flux fee is not paid (`reason` COIN_CHANGE_FEE_NOT_PAID, `status`
+   * possible). The money moved: never ask the buyer to pay again; the seller decides (WAIT). */
+  | 'PAYMENT_FEE_PENDING'
 
 export type MerchantAction =
   | 'SUCCESS'
@@ -253,6 +256,19 @@ export type PaymentDuplicate = {
   /** Refund it by this alone: `prepareRefund({ intent, refundReference }, units)`. Absent for a coin change payment. */
   refundReference?: string
   coinChange?: true
+  /** 0.17+ API: what P2Flux has recorded as refunded so far (units), and the state. `refunded` = nothing more is due. */
+  refundedUnits?: string
+  refundState?: DuplicateRefundState
+}
+
+export type DuplicateRefundState = 'not_refunded' | 'partially_refunded' | 'refunded'
+
+/** A duplicate payment in a link's manage view (an invoice paid by a second wallet or on both networks). */
+export type PaymentLinkDuplicate = PaymentLinkPayment & {
+  /** False once its refund is recorded in full (0.17+ API); older APIs always say true. */
+  refundNeeded: boolean
+  refundedUnits?: string
+  refundState?: DuplicateRefundState
 }
 
 /**
@@ -1332,6 +1348,8 @@ const ACTIONS: Record<string, MerchantAction> = {
   // As the APIs map them: wait for the open refund (its terms are in `raw`); a used setup never becomes free again.
   REFUND_IN_PROGRESS: 'WAIT',
   SETUP_ALREADY_USED: 'INVALID_REQUEST',
+  // The money moved and waits on the seller's decision: never "pay again", never a failure.
+  PAYMENT_FEE_PENDING: 'WAIT',
 }
 
 /** Payment links: an invoice paid once, a fixed price paid many times, or a subscription P2Flux collects. */
@@ -1469,6 +1487,7 @@ export type WebhookDeliveries = { events: WebhookDelivery[]; raw: Record<string,
 
 export type PaymentLinkPayment = {
   txHash: string
+  /** "0" (or empty) when the payment has no Base block, e.g. a Tron payment: order by `timestamp`, never by this. */
   blockNumber: string
   reference: string
   amountUnits: string
@@ -1514,6 +1533,8 @@ export type PaymentLinkStatus = PaymentLinkTermsView & {
   payment?: PaymentLinkPayment
   /** Reusable links, with the manage token: payments read from the chain so far. */
   payments?: PaymentLinkPayment[]
+  /** Manage view of an invoice paid more than once: the payments to refund (never a sale). */
+  duplicates?: PaymentLinkDuplicate[]
   /** Everything up to the chain's safe block has been read; ask again for more when false. */
   complete?: boolean
   subscribers?: PaymentLinkSubscriber[]
@@ -1723,6 +1744,12 @@ const txIdOf = (body: Record<string, unknown>, network: Network, hashKey = 'tx_h
   return typeof id === 'string' ? { txId: network === 'tron' ? bareTx(id) : id } : {}
 }
 
+/** `refunded_units` / `refund_state` of a duplicate (0.17+ API); nothing when absent or unknown. */
+const refundStateOf = (d: Record<string, unknown>) => ({
+  ...(typeof d.refunded_units === 'string' ? { refundedUnits: d.refunded_units } : {}),
+  ...(d.refund_state === 'not_refunded' || d.refund_state === 'partially_refunded' || d.refund_state === 'refunded' ? { refundState: d.refund_state as DuplicateRefundState } : {}),
+})
+
 /** `refund_reference`, `duplicates`, `duplicates_incomplete` of a dual order's verify/recover answer; nothing when absent. */
 const orderPayments = (b: Record<string, unknown>): OrderPayments => ({
   ...(typeof b.refund_reference === 'string' ? { refundReference: b.refund_reference } : {}),
@@ -1736,6 +1763,7 @@ const orderPayments = (b: Record<string, unknown>): OrderPayments => ({
           at: d.at as number,
           ...(typeof d.refund_reference === 'string' ? { refundReference: d.refund_reference } : {}),
           ...(d.coin_change === true ? { coinChange: true as const } : {}),
+          ...refundStateOf(d),
         })),
       }
     : {}),
@@ -3033,6 +3061,9 @@ export function createP2Flux(options: P2FluxOptions) {
         ...(body.paid === undefined ? {} : { paid: body.paid as boolean }),
         ...(body.payment ? { payment: linkPayment(body.payment as Record<string, unknown>) } : {}),
         ...(body.payments ? { payments: (body.payments as Record<string, unknown>[]).map(linkPayment) } : {}),
+        ...(Array.isArray(body.duplicates)
+          ? { duplicates: (body.duplicates as Record<string, unknown>[]).map((d) => ({ ...linkPayment(d), refundNeeded: d.refund_needed !== false, ...refundStateOf(d) })) }
+          : {}),
         ...(body.complete === undefined ? {} : { complete: body.complete as boolean }),
         ...(body.subscribers
           ? {

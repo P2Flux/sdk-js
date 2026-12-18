@@ -14,7 +14,7 @@
  * with settlement receipts, recovery, subscription setup/finalize/charge/status, cancellation,
  * allowance revocation, refunds. No raw REST calls are needed for a normal integration.
  */
-export type ChargeStatus = 'CHARGED' | 'ALREADY_CHARGED' | 'CONFIRMING' | 'PAYMENT_CONFIRMING' | 'PAYMENT_NOT_FOUND' | 'PAYMENT_RECOVERY_INCONSISTENT' | 'RECOVERY_UNAVAILABLE' | 'REFUNDED' | 'REFUND_CONFIRMING' | 'REFUND_AMOUNT_INVALID' | 'REFUND_WRONG_MERCHANT' | 'REFUND_TRANSACTION_MISMATCH' | 'REFUND_ORIGINAL_PAYMENT_INVALID' | 'INVALID_REFUND_TOKEN' | 'REFUND_TOKEN_EXPIRED' | 'NOT_DUE' | 'INSUFFICIENT_BALANCE' | 'INSUFFICIENT_ALLOWANCE' | 'PERMISSION_REVOKED' | 'SUBSCRIPTION_EXPIRED' | 'INVALID_SUBSCRIPTION' | 'INVALID_REQUEST' | 'AMOUNT_OUT_OF_BOUNDS' | 'PERIOD_OUT_OF_BOUNDS' | 'RPC_ERROR' | 'RELAYER_ERROR' | 'TRANSACTION_REVERTED' | 'INTERNAL_ERROR' | 'NETWORK_ERROR' | 'RATE_LIMITED' | 'CONCURRENCY_LIMIT' | 'GAS_TOO_HIGH' | 'GAS_QUOTE_UNAVAILABLE' | 'GAS_FEE_TOO_HIGH' | 'RELAYER_TX_COST_TOO_HIGH' | 'RELAYER_BUDGET_EXCEEDED' | 'RELAYER_NOT_READY' | 'RPC_BUSY' | 'PAYMENT_TOKEN_GAS_UNSUPPORTED' | 'PAYMENT_TOKEN_GAS_UNAVAILABLE' | 'PAYMENT_TOKEN_GAS_QUOTE_EXPIRED' | 'PAYMENT_TOKEN_GAS_LIMIT_EXCEEDED' | 'INVALID_GAS_QUOTE' | 'INSUFFICIENT_PAYMENT_TOKEN_FOR_GAS' | 'SPONSORED_TRANSACTION_FAILED' | 'SPONSORED_PERMIT_FAILED' | 'SPONSORSHIP_CONFIRMING' | 'INVALID_INTENT' | 'INTENT_EXPIRED' | 'INVALID_REFERENCE' | 'INVALID_LINK' | 'LINK_EXPIRED' | 'LINK_UNAVAILABLE' | 'ALREADY_SUBSCRIBED' | 'PAYER_SANCTIONED' | 'RECIPIENT_SANCTIONED' | 'INVALID_SETUP_TOKEN' | 'SETUP_TOKEN_EXPIRED' | 'INVALID_CANCEL_TOKEN' | 'CANCEL_TOKEN_EXPIRED' | 'TERMS_MISMATCH' | 'PERMISSION_NOT_FOUND' | 'TRANSACTION_NOT_FOUND' | 'PAYMENT_ALREADY_PROCESSED' | 'SETTLED_ELSEWHERE' | 'AMOUNT_BELOW_FEES' | 'WRONG_SPENDER' | 'WRONG_TOKEN' | 'INVALID_EXTRA_DATA' | 'INVALID_SIGNATURE' | 'SIGNATURE_VALIDATION_TOO_EXPENSIVE' | 'UNSUPPORTED_SIGNATURE_FORMAT' | 'WEBHOOK_SIGNATURE_INVALID' | 'WEBHOOK_TOO_OLD' | 'NETWORK_FEE_HIGH' | 'NETWORK_FEE_ABOVE_SIGNED_MAX' | 'TOKEN_FEE_ENABLED' | 'PAYER_PERMISSIONS_CHANGED' | 'PAYER_PERMISSIONS_UNSUPPORTED' | 'REFUND_PAYER_UNSUPPORTED' | 'REFUND_RECORDED_ELSEWHERE' | 'EXCHANGE_NOT_SELLER' | 'TRON_NOT_CONFIGURED' | 'REFUND_IN_PROGRESS' | 'SETUP_ALREADY_USED';
+export type ChargeStatus = 'CHARGED' | 'ALREADY_CHARGED' | 'CONFIRMING' | 'PAYMENT_CONFIRMING' | 'PAYMENT_NOT_FOUND' | 'PAYMENT_RECOVERY_INCONSISTENT' | 'RECOVERY_UNAVAILABLE' | 'REFUNDED' | 'REFUND_CONFIRMING' | 'REFUND_AMOUNT_INVALID' | 'REFUND_WRONG_MERCHANT' | 'REFUND_TRANSACTION_MISMATCH' | 'REFUND_ORIGINAL_PAYMENT_INVALID' | 'INVALID_REFUND_TOKEN' | 'REFUND_TOKEN_EXPIRED' | 'NOT_DUE' | 'INSUFFICIENT_BALANCE' | 'INSUFFICIENT_ALLOWANCE' | 'PERMISSION_REVOKED' | 'SUBSCRIPTION_EXPIRED' | 'INVALID_SUBSCRIPTION' | 'INVALID_REQUEST' | 'AMOUNT_OUT_OF_BOUNDS' | 'PERIOD_OUT_OF_BOUNDS' | 'RPC_ERROR' | 'RELAYER_ERROR' | 'TRANSACTION_REVERTED' | 'INTERNAL_ERROR' | 'NETWORK_ERROR' | 'RATE_LIMITED' | 'CONCURRENCY_LIMIT' | 'GAS_TOO_HIGH' | 'GAS_QUOTE_UNAVAILABLE' | 'GAS_FEE_TOO_HIGH' | 'RELAYER_TX_COST_TOO_HIGH' | 'RELAYER_BUDGET_EXCEEDED' | 'RELAYER_NOT_READY' | 'RPC_BUSY' | 'PAYMENT_TOKEN_GAS_UNSUPPORTED' | 'PAYMENT_TOKEN_GAS_UNAVAILABLE' | 'PAYMENT_TOKEN_GAS_QUOTE_EXPIRED' | 'PAYMENT_TOKEN_GAS_LIMIT_EXCEEDED' | 'INVALID_GAS_QUOTE' | 'INSUFFICIENT_PAYMENT_TOKEN_FOR_GAS' | 'SPONSORED_TRANSACTION_FAILED' | 'SPONSORED_PERMIT_FAILED' | 'SPONSORSHIP_CONFIRMING' | 'INVALID_INTENT' | 'INTENT_EXPIRED' | 'INVALID_REFERENCE' | 'INVALID_LINK' | 'LINK_EXPIRED' | 'LINK_UNAVAILABLE' | 'ALREADY_SUBSCRIBED' | 'PAYER_SANCTIONED' | 'RECIPIENT_SANCTIONED' | 'INVALID_SETUP_TOKEN' | 'SETUP_TOKEN_EXPIRED' | 'INVALID_CANCEL_TOKEN' | 'CANCEL_TOKEN_EXPIRED' | 'TERMS_MISMATCH' | 'PERMISSION_NOT_FOUND' | 'TRANSACTION_NOT_FOUND' | 'PAYMENT_ALREADY_PROCESSED' | 'SETTLED_ELSEWHERE' | 'AMOUNT_BELOW_FEES' | 'WRONG_SPENDER' | 'WRONG_TOKEN' | 'INVALID_EXTRA_DATA' | 'INVALID_SIGNATURE' | 'SIGNATURE_VALIDATION_TOO_EXPENSIVE' | 'UNSUPPORTED_SIGNATURE_FORMAT' | 'WEBHOOK_SIGNATURE_INVALID' | 'WEBHOOK_TOO_OLD' | 'NETWORK_FEE_HIGH' | 'NETWORK_FEE_ABOVE_SIGNED_MAX' | 'TOKEN_FEE_ENABLED' | 'PAYER_PERMISSIONS_CHANGED' | 'PAYER_PERMISSIONS_UNSUPPORTED' | 'REFUND_PAYER_UNSUPPORTED' | 'REFUND_RECORDED_ELSEWHERE' | 'EXCHANGE_NOT_SELLER' | 'TRON_NOT_CONFIGURED' | 'REFUND_IN_PROGRESS' | 'SETUP_ALREADY_USED' | 'PAYMENT_FEE_PENDING';
 export type MerchantAction = 'SUCCESS' | 'WAIT' | 'RETRY_LATER' | 'CUSTOMER_ACTION_REQUIRED' | 'STOP_SUBSCRIPTION' | 'INVALID_REQUEST';
 /** Which network, and so which P2Flux API, an answer is about: USDC on Base or USDT on Tron. */
 export type Network = 'base' | 'tron';
@@ -105,6 +105,17 @@ export type PaymentDuplicate = {
     /** Refund it by this alone: `prepareRefund({ intent, refundReference }, units)`. Absent for a coin change payment. */
     refundReference?: string;
     coinChange?: true;
+    /** 0.17+ API: what P2Flux has recorded as refunded so far (units), and the state. `refunded` = nothing more is due. */
+    refundedUnits?: string;
+    refundState?: DuplicateRefundState;
+};
+export type DuplicateRefundState = 'not_refunded' | 'partially_refunded' | 'refunded';
+/** A duplicate payment in a link's manage view (an invoice paid by a second wallet or on both networks). */
+export type PaymentLinkDuplicate = PaymentLinkPayment & {
+    /** False once its refund is recorded in full (0.17+ API); older APIs always say true. */
+    refundNeeded: boolean;
+    refundedUnits?: string;
+    refundState?: DuplicateRefundState;
 };
 /**
  * An order that can be paid on both networks (`tronRecipient`): verify and recover answer its ONE payment (the
@@ -1112,6 +1123,7 @@ export type WebhookDeliveries = {
 };
 export type PaymentLinkPayment = {
     txHash: string;
+    /** "0" (or empty) when the payment has no Base block, e.g. a Tron payment: order by `timestamp`, never by this. */
     blockNumber: string;
     reference: string;
     amountUnits: string;
@@ -1155,6 +1167,8 @@ export type PaymentLinkStatus = PaymentLinkTermsView & {
     payment?: PaymentLinkPayment;
     /** Reusable links, with the manage token: payments read from the chain so far. */
     payments?: PaymentLinkPayment[];
+    /** Manage view of an invoice paid more than once: the payments to refund (never a sale). */
+    duplicates?: PaymentLinkDuplicate[];
     /** Everything up to the chain's safe block has been read; ask again for more when false. */
     complete?: boolean;
     subscribers?: PaymentLinkSubscriber[];
