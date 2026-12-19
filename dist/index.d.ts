@@ -1532,6 +1532,8 @@ export declare function createP2Flux(options: P2FluxOptions): {
      * `subscriptionRegistered` (merchant token). `duplicates`: other subscriptions of the same setup - refund their
      * first payment by hand; never activate them. `payer` only with a merchant token (or partner key). Records are
      * kept 7 days unpaid, 30 days after you fetched an active one (else until its terms end); then `state: 'unknown'`.
+     * Dual setup: pass its Tron token or the Base setup token (`p2setup2.`) itself - either asks the Tron API about the
+     * setup's Tron subscription (a Base setup without a Tron wallet: INVALID_SETUP_TOKEN).
      */
     subscriptionBySetup(setup: string): Promise<SubscriptionBySetup>;
     /**
@@ -1540,6 +1542,7 @@ export declare function createP2Flux(options: P2FluxOptions): {
      * the receiving wallet (or a partner key). Refused: EXCHANGE_NOT_SELLER (reason MERCHANT_TOKEN_REQUIRED),
      * PERMISSION_NOT_FOUND (reason NOT_SUBSCRIBED: nothing paid and confirmed yet), INVALID_REQUEST (reason
      * NO_NOTIFY_URL), RATE_LIMITED (3 an hour per subscription). Answer it with `handleSubscriptionCreated`.
+     * Dual setup: its Tron token or the Base setup token (`p2setup2.`) - the event of the setup's Tron subscription.
      */
     redeliverSubscriptionCreated(setup: string): Promise<{
         network: "tron";

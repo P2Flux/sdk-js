@@ -255,6 +255,20 @@ test('D: subscriptionBySetup - none, pending, subscribed with period 0; never a 
   await assert.rejects(p2flux(api().impl).subscriptionBySetup('p2setup1.x'), TypeError)
 })
 
+test('Dual: subscriptionBySetup and redeliverSubscriptionCreated take the Base setup token of a dual setup, sent to the Tron API', async () => {
+  const base = 'p2setup2.k1.' + Buffer.from(JSON.stringify({ c: 84532, tr: TRON })).toString('base64url') + '.mac'
+  const by = api({ 'tron:/v1/subscriptions/by-setup': [200, { network: 'tron', setup_expires_at: 1, subscribed: false, state: 'none' }] })
+  const r = await p2flux(by.impl).subscriptionBySetup(base)
+  assert.equal(by.calls[0]!.url, 'https://api-test.p2flux.com/tron/v1/subscriptions/by-setup')
+  assert.deepEqual(by.calls[0]!.body, { setup: base })
+  assert.deepEqual([r.network, r.state, r.subscribed], ['tron', 'none', false])
+  const re = api({ 'tron:/v1/subscriptions/redeliver': [200, { network: 'tron', subscription_id: SUB, event_id: 'evt-2', queued: true }] })
+  const q = await p2flux(re.impl).redeliverSubscriptionCreated(base)
+  assert.equal(re.calls[0]!.url, 'https://api-test.p2flux.com/tron/v1/subscriptions/redeliver')
+  assert.deepEqual(re.calls[0]!.body, { setup: base })
+  assert.equal(q.eventId, 'evt-2')
+})
+
 test('H: subscriptionBySetup names a duplicate and the duplicates; gasless period 0 carries only its tx', async () => {
   const { impl } = api({ 'tron:/v1/subscriptions/by-setup': [200, { network: 'tron', setup_expires_at: 1, subscribed: true, state: 'active', subscription_id: FIRST, first_charge: { tx_id: TXID, tx_hash: '0x' + TXID }, duplicates: [{ subscription_id: SUB, state: 'active', duplicate_of: FIRST, first_charge: { tx_id: 'cd'.repeat(32), tx_hash: '0x' + 'cd'.repeat(32) } }] }] })
   const r = await p2flux(impl).subscriptionBySetup(setup)

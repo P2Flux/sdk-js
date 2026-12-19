@@ -1762,6 +1762,9 @@ const tronToken = (token: unknown): boolean =>
   typeof token === 'string' &&
   (token.startsWith('p2t') || ((token.startsWith('p2l1.') || token.startsWith('p2lm1.')) && TRON_CHAINS.has(tokenPayload(token).c as number)))
 
+/** by-setup / redeliver: the Tron API also takes the merchant's Base setup token of a dual setup (it answers for its Tron side). */
+const tronSetupOrDual = (token: unknown): boolean => tronToken(token) || (typeof token === 'string' && token.startsWith('p2setup2.'))
+
 /** Tron transaction ids travel without 0x (the Tron API refuses it); the Base-shaped `txHash` carries it. */
 const bareTx = (id: string) => id.replace(/^0x/i, '')
 
@@ -2986,9 +2989,11 @@ export function createP2Flux(options: P2FluxOptions) {
      * `subscriptionRegistered` (merchant token). `duplicates`: other subscriptions of the same setup - refund their
      * first payment by hand; never activate them. `payer` only with a merchant token (or partner key). Records are
      * kept 7 days unpaid, 30 days after you fetched an active one (else until its terms end); then `state: 'unknown'`.
+     * Dual setup: pass its Tron token or the Base setup token (`p2setup2.`) itself - either asks the Tron API about the
+     * setup's Tron subscription (a Base setup without a Tron wallet: INVALID_SETUP_TOKEN).
      */
     async subscriptionBySetup(setup: string): Promise<SubscriptionBySetup> {
-      if (!tronToken(setup)) throw new TypeError('subscriptionBySetup is a Tron call: pass a Tron setup token (p2tsetup1.)')
+      if (!tronSetupOrDual(setup)) throw new TypeError('subscriptionBySetup is a Tron call: pass a Tron setup token (p2tsetup1.) or the Base token of a dual setup (p2setup2.)')
       const body = await tronPostOrThrow('/v1/subscriptions/by-setup', { setup })
       return {
         network: 'tron',
@@ -3008,9 +3013,10 @@ export function createP2Flux(options: P2FluxOptions) {
      * the receiving wallet (or a partner key). Refused: EXCHANGE_NOT_SELLER (reason MERCHANT_TOKEN_REQUIRED),
      * PERMISSION_NOT_FOUND (reason NOT_SUBSCRIBED: nothing paid and confirmed yet), INVALID_REQUEST (reason
      * NO_NOTIFY_URL), RATE_LIMITED (3 an hour per subscription). Answer it with `handleSubscriptionCreated`.
+     * Dual setup: its Tron token or the Base setup token (`p2setup2.`) - the event of the setup's Tron subscription.
      */
     async redeliverSubscriptionCreated(setup: string): Promise<{ network: 'tron'; subscriptionId: string; eventId: string; queued: boolean; raw: Record<string, unknown> }> {
-      if (!tronToken(setup)) throw new TypeError('redeliverSubscriptionCreated is a Tron call: pass a Tron setup token (p2tsetup1.)')
+      if (!tronSetupOrDual(setup)) throw new TypeError('redeliverSubscriptionCreated is a Tron call: pass a Tron setup token (p2tsetup1.) or the Base token of a dual setup (p2setup2.)')
       const body = await tronPostOrThrow('/v1/subscriptions/redeliver', { setup })
       return { network: 'tron', subscriptionId: body.subscription_id as string, eventId: body.event_id as string, queued: body.queued === true, raw: body }
     },
