@@ -7,7 +7,8 @@
  *
  * No API call, no key, no dependency: raw JSON-RPC to public endpoints (or your own), so the numbers
  * do not depend on P2Flux being up - or honest. One row per settlement to the wallet (one-time
- * payments through the splitter and the sponsored splitter, subscription charges) and per probable
+ * payments through the splitter, the sponsored splitter and PaymentsV2; subscription charges on
+ * Recurring v1 and RecurringV2) and per probable
  * refund: a USDC transfer from the wallet back to a payer, after their payment and no larger than what is
  * left of it (each payment is refunded at most up to its gross) (`kind: 'refund?'` - a transfer cannot say why it was sent, so it is marked as a guess). The payment
  * may be up to `lookbackDays` (default 90) before `from`: a September payment refunded in October is
@@ -59,6 +60,11 @@ export type StatementContracts = {
     sponsoredSplitterDeployBlock: number;
     recurring: string;
     recurringDeployBlock: number;
+    /** Contracts v2, where the network has them: P2FluxPaymentsV2 (both entrances) and P2FluxRecurringV2. Optional, additive. */
+    paymentsV2?: string;
+    paymentsV2DeployBlock?: number;
+    recurringV2?: string;
+    recurringV2DeployBlock?: number;
     retired?: {
         splitters: readonly Contract[];
         sponsoredSplitters: readonly Contract[];
@@ -79,6 +85,10 @@ export declare const NETWORKS: {
         readonly sponsoredSplitterDeployBlock: 50966621;
         readonly recurring: "0xb415A9910Ef627e3bEF10F5Cb9DC92a3271e0975";
         readonly recurringDeployBlock: 50362127;
+        readonly paymentsV2: "0x5915dc4808d0b04588cec96c186c71777f5523b6";
+        readonly paymentsV2DeployBlock: 62901336;
+        readonly recurringV2: "0x5ca68e8df8409df35434b35e93fcbc81d9de7919";
+        readonly recurringV2DeployBlock: 62901346;
         readonly retired: {
             readonly splitters: Contract[];
             readonly sponsoredSplitters: Contract[];
@@ -94,6 +104,10 @@ export declare const NETWORKS: {
         readonly sponsoredSplitterDeployBlock: 46433064;
         readonly recurring: "0x394c3fe285168f333ebf29e8f3585039328f2a73";
         readonly recurringDeployBlock: 45635698;
+        readonly paymentsV2: "0xec2ffaa31fb6ae9d2fcd48119c8c5c2c4e1df780";
+        readonly paymentsV2DeployBlock: 63018199;
+        readonly recurringV2: "0xfbc650689fea1dbc23113841d8fd0be4992faca3";
+        readonly recurringV2DeployBlock: 63018202;
         readonly retired: {
             readonly splitters: Contract[];
             readonly sponsoredSplitters: Contract[];
@@ -106,8 +120,10 @@ export declare const TOPICS: {
     readonly paid: "0xa35447e6a2d0a89ecfb9d70336046be4a4ab0c579634503abd6ae7b4891dfc3c";
     /** SponsoredPaid(bytes32 indexed ref, address indexed recipient, address indexed payer, net, fee, networkFee, fixedNetworkFee) */
     readonly sponsoredPaid: "0x416cb67c4e5d87dd0e97ed23f9840596617678f78a7476b9c32f6d5521124ff6";
-    /** SubscriptionCharged(bytes32 indexed id, address indexed payer, address indexed recipient, periodIndex, net, fee, networkFee, gasReimbursement) */
+    /** SubscriptionCharged(bytes32 indexed id, address indexed payer, address indexed recipient, periodIndex, net, fee, networkFee, gasReimbursement) - Recurring v1 and RecurringV2 */
     readonly subscriptionCharged: "0x5b2b67b5b5878335a49150eeee6843fb39976a9d48ab7015c6dc3d0136795ff3";
+    /** PaymentSettled(bytes32 indexed id, bytes32 indexed ref, address indexed recipient, payer, amount, fee, fixedFee, gasReimbursement, uint8 entrance) - PaymentsV2 */
+    readonly paymentSettled: "0x39fadd808d57968a215c96e3766767a28e547bd3895eb4cbf663f36aa815eb29";
     /** Transfer(address indexed from, address indexed to, uint256 value) */
     readonly transfer: "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
 };

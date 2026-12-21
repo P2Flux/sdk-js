@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.18.1 - unreleased
+
+### Fixed
+
+- **Statements include contracts v2.** `@p2flux/sdk/statement` now also reads P2FluxRecurringV2 (subscription
+  charges: same event as v1, `network_fee` is the registry's fixed fee) and P2FluxPaymentsV2 (one-time payments,
+  both entrances: `gross` is the amount, `p2flux_fee` the fee, `network_fee` the fixed fee, `net` = amount - fee -
+  fixed fee; the buyer's gas reimbursement is not in `gross`). Before, v2 renewals and v2 one-time payments were
+  missing from statements. A wallet paid on v1 and v2 gets every settlement once.
+- `StatementContracts` takes optional `paymentsV2`/`paymentsV2DeployBlock`/`recurringV2`/`recurringV2DeployBlock`;
+  `NETWORKS` carries them for `base` and `base-sepolia`; `TOPICS.paymentSettled` is new. Callers without them get
+  the same rows as 0.18.0.
+- Each log is one row: a log a node serves twice, or a contract named twice, is counted once (by transaction hash and
+  log index).
+
 ## 0.18.0 - 2026-12-20
 
 ### Added

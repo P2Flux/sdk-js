@@ -154,6 +154,7 @@ test('the event topics are the keccak of the contracts\' event signatures', () =
   assert.equal(TOPICS.sponsoredPaid, k('SponsoredPaid(bytes32,address,address,uint256,uint256,uint256,uint256)'))
   assert.equal(TOPICS.subscriptionCharged, k('SubscriptionCharged(bytes32,address,address,uint256,uint256,uint256,uint256,uint256)'))
   assert.equal(TOPICS.transfer, k('Transfer(address,address,uint256)'))
+  assert.equal(TOPICS.paymentSettled, k('PaymentSettled(bytes32,bytes32,address,address,uint256,uint256,uint256,uint256,uint8)'))
 })
 
 test('statement: native, sponsored, subscription and a refund to a known payer, in block order', async () => {
@@ -459,4 +460,75 @@ test('statement look-back: starts at the contracts\' deploy block, and a pruned 
   assert.equal((await run({ ...october, fetch: rpcStub({ earliest: 46_200_000 }).impl })).length, 1)
   // The window itself beyond what the node keeps is still an error, never a short statement.
   await assert.rejects(run({ ...october, fetch: rpcStub({ earliest: B6 }).impl }), /pruned/)
+})
+
+/* Contracts v2 beside v1: wallet W5 takes subscription charges on Recurring v1 (2% + 0.10) and RecurringV2
+ * (1.5% + 0.05), PaymentsV2 one-time payments (sponsored and self-pay, the self-pay in the same transaction
+ * as a v1 charge), and refunds a v2 payer. Contract addresses are test ones, named through statementOn. */
+const W5 = '0x' + 'c5'.repeat(20)
+const P6 = addr('6')
+const P7 = '0x' + 'd7'.repeat(20)
+const V2 = { ...net, paymentsV2: '0x' + 'a2'.repeat(20), paymentsV2DeployBlock: 46_400_000, recurringV2: '0x' + 'b2'.repeat(20), recurringV2DeployBlock: 46_400_010 }
+const SUB1 = '0x' + '51'.repeat(32)
+const SUB2 = '0x' + '52'.repeat(32)
+const REF7 = '0x' + '77'.repeat(32)
+const REF8 = '0x' + '78'.repeat(32)
+const C1 = 46_446_000 // v1 charge 1.00 (net 0.88)
+const C2 = 46_446_100 // v2 charge 1.00 (net 0.935)
+const C3 = 46_446_200 // v2 sponsored payment 10.00 (net 9.85; buyer's 0.004 gas on top)
+const C4 = 46_446_300 // one tx: v1 charge 1.00 and v2 self-pay 2.00 (net 1.97)
+const C5 = 46_446_400 // refund 2.00 to P7 (the self-pay payer)
+const settled = (amount: bigint, fee: bigint, fixed: bigint, gas: bigint, entrance: bigint, payer: string) =>
+  '0x' + payer.slice(2).padStart(64, '0') + [amount, fee, fixed, gas, entrance].map(word).join('')
+const V2_LOGS: Log[] = [
+  log(net.recurring, [TOPICS.subscriptionCharged, SUB1, topic(P6), topic(W5)], data(0n, 880_000n, 20_000n, 100_000n, 0n), C1, '0x' + '2a'.repeat(32), 1),
+  log(V2.recurringV2, [TOPICS.subscriptionCharged, SUB2, topic(P6), topic(W5)], data(0n, 935_000n, 15_000n, 50_000n, 0n), C2, '0x' + '2b'.repeat(32), 2),
+  log(V2.paymentsV2, [TOPICS.paymentSettled, hash('4'), REF7, topic(W5)], settled(10_000_000n, 100_000n, 50_000n, 4_000n, 1n, P6), C3, '0x' + '2c'.repeat(32), 5),
+  log(net.recurring, [TOPICS.subscriptionCharged, SUB1, topic(P6), topic(W5)], data(1n, 880_000n, 20_000n, 100_000n, 0n), C4, '0x' + '2d'.repeat(32), 3),
+  log(V2.paymentsV2, [TOPICS.paymentSettled, hash('5'), REF8, topic(W5)], settled(2_000_000n, 30_000n, 0n, 0n, 0n, P7), C4, '0x' + '2d'.repeat(32), 7),
+  transfer(W5, P7, 2_000_000n, C5, '0x' + '2e'.repeat(32)),
+  // another merchant's v2 settlements: not W5's
+  log(V2.paymentsV2, [TOPICS.paymentSettled, hash('6'), REF7, topic(OTHER)], settled(5_000_000n, 50_000n, 50_000n, 0n, 1n, P6), C3, '0x' + '2f'.repeat(32), 1),
+  log(V2.recurringV2, [TOPICS.subscriptionCharged, SUB2, topic(P6), topic(OTHER)], data(0n, 935_000n, 15_000n, 50_000n, 0n), C2, '0x' + '30'.repeat(32), 1),
+]
+LOGS.push(...V2_LOGS)
+const v2Window = { wallet: W5, from: tsOf(C1 - 10), to: tsOf(C5 + 10), rpcUrls: ['https://rpc.example'] }
+const totals = (rows: StatementRow[]) => {
+  const sum = (k: 'gross' | 'p2flux_fee' | 'network_fee' | 'net') => rows.reduce((t, r) => t + BigInt(r[k].replace('.', '')), 0n)
+  return { gross: sum('gross'), fee: sum('p2flux_fee'), network: sum('network_fee'), net: sum('net') }
+}
+
+test('statement v1 + v2: Recurring v1, RecurringV2 and PaymentsV2 (both entrances) each once, with their own fees', async () => {
+  const rows = await statementOn(V2, { ...v2Window, fetch: rpcStub().impl })
+  assert.deepEqual(
+    rows.map((r) => [r.kind, r.tx_hash, r.payer, r.reference, r.gross, r.p2flux_fee, r.network_fee, r.net]),
+    [
+      ['subscription', V2_LOGS[0]!.transactionHash, P6, SUB1, '1.000000', '0.020000', '0.100000', '0.880000'],
+      ['subscription', V2_LOGS[1]!.transactionHash, P6, SUB2, '1.000000', '0.015000', '0.050000', '0.935000'],
+      ['payment', V2_LOGS[2]!.transactionHash, P6, REF7, '10.000000', '0.100000', '0.050000', '9.850000'],
+      ['subscription', V2_LOGS[3]!.transactionHash, P6, SUB1, '1.000000', '0.020000', '0.100000', '0.880000'],
+      ['payment', V2_LOGS[4]!.transactionHash, P7, REF8, '2.000000', '0.030000', '0.000000', '1.970000'],
+      ['refund?', V2_LOGS[5]!.transactionHash, P7, REF8, '-2.000000', '0.000000', '0.000000', '-2.000000'],
+    ],
+  )
+  // gross = fee + network fee + net on every row; the buyer's gas reimbursement (0.004) is in none of them.
+  assert.deepEqual(totals(rows), { gross: 13_000_000n, fee: 185_000n, network: 300_000n, net: 12_515_000n })
+})
+
+test('statement v1 + v2: v1-only and v2-only callers, and a v2 contract named twice or served twice, count each log once', async () => {
+  const v1Only = await statementOn(net, { ...v2Window, fetch: rpcStub().impl })
+  assert.deepEqual(v1Only.map((r) => r.net), ['0.880000', '0.880000']) // a caller without v2 fields: exactly what 0.18.0 listed
+  const v2Only = await statementOn({ ...V2, recurring: V2.recurringV2, recurringDeployBlock: V2.recurringV2DeployBlock }, { ...v2Window, fetch: rpcStub().impl })
+  assert.deepEqual(v2Only.map((r) => r.net), ['0.935000', '9.850000', '1.970000', '-2.000000'])
+  // The same contract as v1 and v2 recurring, and a node that repeats a log: still one row per (tx, logIndex).
+  LOGS.push({ ...V2_LOGS[1]! }, { ...V2_LOGS[2]! })
+  try {
+    const twice = await statementOn({ ...V2, recurring: V2.recurringV2 }, { ...v2Window, fetch: rpcStub().impl })
+    assert.deepEqual(twice.map((r) => r.net), ['0.935000', '9.850000', '1.970000', '-2.000000'])
+    const all = await statementOn(V2, { ...v2Window, fetch: rpcStub().impl })
+    assert.deepEqual(totals(all).net, 12_515_000n)
+    assert.equal(new Set(all.map((r) => `${r.tx_hash}:${r.kind}:${r.reference}`)).size, all.length)
+  } finally {
+    LOGS.splice(-2, 2)
+  }
 })

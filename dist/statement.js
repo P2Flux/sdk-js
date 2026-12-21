@@ -7,7 +7,8 @@
  *
  * No API call, no key, no dependency: raw JSON-RPC to public endpoints (or your own), so the numbers
  * do not depend on P2Flux being up - or honest. One row per settlement to the wallet (one-time
- * payments through the splitter and the sponsored splitter, subscription charges) and per probable
+ * payments through the splitter, the sponsored splitter and PaymentsV2; subscription charges on
+ * Recurring v1 and RecurringV2) and per probable
  * refund: a USDC transfer from the wallet back to a payer, after their payment and no larger than what is
  * left of it (each payment is refunded at most up to its gross) (`kind: 'refund?'` - a transfer cannot say why it was sent, so it is marked as a guess). The payment
  * may be up to `lookbackDays` (default 90) before `from`: a September payment refunded in October is
@@ -37,6 +38,11 @@ export const NETWORKS = {
         sponsoredSplitterDeployBlock: 50966621,
         recurring: '0xb415A9910Ef627e3bEF10F5Cb9DC92a3271e0975',
         recurringDeployBlock: 50362127,
+        // contracts v2, core manifests/base-mainnet-v2.json
+        paymentsV2: '0x5915dc4808d0b04588cec96c186c71777f5523b6',
+        paymentsV2DeployBlock: 62901336,
+        recurringV2: '0x5ca68e8df8409df35434b35e93fcbc81d9de7919',
+        recurringV2DeployBlock: 62901346,
         retired: { splitters: [], sponsoredSplitters: [] },
     },
     'base-sepolia': {
@@ -49,6 +55,11 @@ export const NETWORKS = {
         sponsoredSplitterDeployBlock: 46433064,
         recurring: '0x394c3fe285168f333ebf29e8f3585039328f2a73',
         recurringDeployBlock: 45635698,
+        // contracts v2, core manifests/base-sepolia-v2.json
+        paymentsV2: '0xec2ffaa31fb6ae9d2fcd48119c8c5c2c4e1df780',
+        paymentsV2DeployBlock: 63018199,
+        recurringV2: '0xfbc650689fea1dbc23113841d8fd0be4992faca3',
+        recurringV2DeployBlock: 63018202,
         retired: { splitters: [], sponsoredSplitters: [] },
     },
 };
@@ -58,8 +69,10 @@ export const TOPICS = {
     paid: '0xa35447e6a2d0a89ecfb9d70336046be4a4ab0c579634503abd6ae7b4891dfc3c',
     /** SponsoredPaid(bytes32 indexed ref, address indexed recipient, address indexed payer, net, fee, networkFee, fixedNetworkFee) */
     sponsoredPaid: '0x416cb67c4e5d87dd0e97ed23f9840596617678f78a7476b9c32f6d5521124ff6',
-    /** SubscriptionCharged(bytes32 indexed id, address indexed payer, address indexed recipient, periodIndex, net, fee, networkFee, gasReimbursement) */
+    /** SubscriptionCharged(bytes32 indexed id, address indexed payer, address indexed recipient, periodIndex, net, fee, networkFee, gasReimbursement) - Recurring v1 and RecurringV2 */
     subscriptionCharged: '0x5b2b67b5b5878335a49150eeee6843fb39976a9d48ab7015c6dc3d0136795ff3',
+    /** PaymentSettled(bytes32 indexed id, bytes32 indexed ref, address indexed recipient, payer, amount, fee, fixedFee, gasReimbursement, uint8 entrance) - PaymentsV2 */
+    paymentSettled: '0x39fadd808d57968a215c96e3766767a28e547bd3895eb4cbf663f36aa815eb29',
     /** Transfer(address indexed from, address indexed to, uint256 value) */
     transfer: '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef',
 };
@@ -162,7 +175,24 @@ const getLogs = async (rpc, address, topics, from, to) => {
         });
         spans = refused;
     }
-    return out.sort(byPosition);
+    // One row per log, even if a node repeats one: (tx, logIndex) is the log's identity.
+    const seen = new Set();
+    const once = (l) => {
+        const id = `${l.transactionHash.toLowerCase()}:${parseInt(l.logIndex, 16)}`;
+        return !seen.has(id) && !!seen.add(id);
+    };
+    return out.filter(once).sort(byPosition);
+};
+/** The contracts with an address, each address once (its lowest deploy block): a contract named twice is scanned once. */
+const distinct = (list) => {
+    const by = new Map();
+    for (const { address, deployBlock } of list) {
+        if (!address)
+            continue;
+        const k = address.toLowerCase();
+        by.set(k, { address, deployBlock: Math.min(deployBlock, by.get(k)?.deployBlock ?? deployBlock) });
+    }
+    return [...by.values()];
 };
 const block = async (rpc, tag) => {
     const [b] = (await rpc([['eth_getBlockByNumber', [tag === 'latest' ? tag : hexNum(tag), false]]]));
@@ -269,7 +299,7 @@ export async function statementOn(net, options) {
     const refs = merchantRefs(options.intents);
     const latest = await block(rpc, 'latest');
     // Nothing settles below the oldest contract's deploy block: no search or scan goes there.
-    const floor = Math.min(...[net.splitterDeployBlock, net.sponsoredSplitterDeployBlock, net.recurringDeployBlock], ...[...(net.retired?.splitters ?? []), ...(net.retired?.sponsoredSplitters ?? [])].map((c) => c.deployBlock));
+    const floor = Math.min(...[net.splitterDeployBlock, net.sponsoredSplitterDeployBlock, net.recurringDeployBlock], ...[net.paymentsV2 && net.paymentsV2DeployBlock, net.recurringV2 && net.recurringV2DeployBlock].filter((b) => typeof b === 'number'), ...[...(net.retired?.splitters ?? []), ...(net.retired?.sponsoredSplitters ?? [])].map((c) => c.deployBlock));
     const back = Math.min(10_000, latest.n - floor);
     const recent = back > 0 ? await block(rpc, latest.n - back) : latest;
     const pace = recent.ts < latest.ts ? (latest.ts - recent.ts) / back : 1;
@@ -300,7 +330,7 @@ export async function statementOn(net, options) {
     const settlements = async (lo, hi) => {
         const scan = scanIn(lo, hi);
         // One-time payments through the splitter: the payer is whoever's USDC reached the wallet in that transaction.
-        const paid = (await Promise.all([{ address: net.splitter, deployBlock: net.splitterDeployBlock }, ...(net.retired?.splitters ?? [])].map((c) => scan(c, [TOPICS.paid, null, walletTopic])))).flat();
+        const paid = (await Promise.all(distinct([{ address: net.splitter, deployBlock: net.splitterDeployBlock }, ...(net.retired?.splitters ?? [])]).map((c) => scan(c, [TOPICS.paid, null, walletTopic])))).flat();
         /* The payer: the sender of the USDC transfer of `net` to the wallet in that transaction - one Transfer
          * scan over the payments' blocks; a transaction without one (none seen yet) falls back to its receipt. */
         const payerIn = (logs, netUnits) => logs.find((r) => r.address.toLowerCase() === net.usdc.toLowerCase() && r.topics[0] === TOPICS.transfer && addressOf(r.topics[2] ?? '') === wallet && words(r.data)[0] === netUnits);
@@ -319,15 +349,31 @@ export async function statementOn(net, options) {
             entries.push(row(l, 'payment', t ? addressOf(t.topics[1]) : (receipt?.from ?? ''), l.topics[1], netUnits + fee, fee, 0n, netUnits));
         });
         // Sponsored: the merchant funds the fee and the fixed network fee out of the amount; the buyer's quoted network fee is on top.
-        const sponsored = (await Promise.all([{ address: net.sponsoredSplitter, deployBlock: net.sponsoredSplitterDeployBlock }, ...(net.retired?.sponsoredSplitters ?? [])].map((c) => scan(c, [TOPICS.sponsoredPaid, null, walletTopic])))).flat();
+        const sponsored = (await Promise.all(distinct([{ address: net.sponsoredSplitter, deployBlock: net.sponsoredSplitterDeployBlock }, ...(net.retired?.sponsoredSplitters ?? [])]).map((c) => scan(c, [TOPICS.sponsoredPaid, null, walletTopic])))).flat();
         for (const l of sponsored) {
             const [netUnits = 0n, fee = 0n, , fixed = 0n] = words(l.data);
             entries.push(row(l, 'payment', addressOf(l.topics[3]), l.topics[1], netUnits + fee + fixed, fee, fixed, netUnits));
         }
-        // Subscription charges: net + fee + networkFee is the amount; the payer's gas reimbursement is on top.
-        for (const l of await scan({ address: net.recurring, deployBlock: net.recurringDeployBlock }, [TOPICS.subscriptionCharged, null, null, walletTopic])) {
-            const [, netUnits = 0n, fee = 0n, networkFee = 0n] = words(l.data);
-            entries.push(row(l, 'subscription', addressOf(l.topics[2]), l.topics[1], netUnits + fee + networkFee, fee, networkFee, netUnits));
+        /* PaymentsV2, both entrances: the merchant gets amount - fee - fixedFee (fixedFee 0 on self-pay); the
+         * buyer's signed gas reimbursement is on top, not in the amount. */
+        if (net.paymentsV2) {
+            for (const l of await scan({ address: net.paymentsV2, deployBlock: net.paymentsV2DeployBlock ?? 0 }, [TOPICS.paymentSettled, null, null, walletTopic])) {
+                const [, amount = 0n, fee = 0n, fixed = 0n] = words(l.data);
+                entries.push(row(l, 'payment', addressOf(l.data.slice(0, 66)), l.topics[2], amount, fee, fixed, amount - fee - fixed));
+            }
+        }
+        /* Subscription charges, Recurring v1 and RecurringV2 (the same event; on v2 networkFee is the registry's
+         * fixed fee): net + fee + networkFee is the amount; the payer's gas reimbursement is on top. */
+        const recurring = distinct([
+            { address: net.recurring, deployBlock: net.recurringDeployBlock },
+            { address: net.recurringV2, deployBlock: net.recurringV2DeployBlock ?? 0 },
+        ]);
+        for (const c of recurring) {
+            // One contract after the other: public RPCs rate-limit parallel scans.
+            for (const l of await scan(c, [TOPICS.subscriptionCharged, null, null, walletTopic])) {
+                const [, netUnits = 0n, fee = 0n, networkFee = 0n] = words(l.data);
+                entries.push(row(l, 'subscription', addressOf(l.topics[2]), l.topics[1], netUnits + fee + networkFee, fee, networkFee, netUnits));
+            }
         }
     };
     await settlements(fromBlock, toBlock);

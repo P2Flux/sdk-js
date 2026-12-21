@@ -153,7 +153,8 @@ checkMerchantRef(payment.reference, payment.referenceSalt!, 'INV-1042')  // true
 ### Accounting statement: `@p2flux/sdk/statement`
 
 Every payment, subscription charge and probable refund of a wallet, read from the chain over public
-JSON-RPC (no API, no key), as rows or CSV for Xero or QuickBooks:
+JSON-RPC (no API, no key), as rows or CSV for Xero or QuickBooks. Contracts v1 and v2 are both read (splitter,
+sponsored splitter, PaymentsV2, Recurring v1, RecurringV2), each settlement once:
 
 ```ts
 import { statement, toCsv } from '@p2flux/sdk/statement'
